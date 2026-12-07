@@ -1098,10 +1098,22 @@ code {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
   padding: 20px;
   text-align: center;
   color: var(--muted);
+}
+
+.player-error[hidden] {
+  display: none;
+}
+
+.player-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .player-controls {

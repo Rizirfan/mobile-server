@@ -300,6 +300,86 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         except ConnectionError:
             pass
 
+    def _probe_codecs(self, file_path: Path) -> tuple[str, str]:
+        ffprobe_bin = shutil.which("ffprobe")
+        if not ffprobe_bin:
+            return "", ""
+        try:
+            out = subprocess.check_output(
+                [
+                    ffprobe_bin,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,codec_name",
+                    "-of",
+                    "json",
+                    str(file_path),
+                ],
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            streams = json.loads(out.decode("utf-8")).get("streams", [])
+            v_codec = next((s.get("codec_name", "") for s in streams if s.get("codec_type") == "video"), "")
+            a_codec = next((s.get("codec_name", "") for s in streams if s.get("codec_type") == "audio"), "")
+            return v_codec, a_codec
+        except Exception:
+            return "", ""
+
+    def _stream_transcoded_mp4(self, file_path: Path) -> None:
+        if not file_path.is_file():
+            self._send_text("Not found", 404)
+            return
+
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin:
+            self._send_text("ffmpeg not installed on server", 501)
+            return
+
+        v_codec, a_codec = self._probe_codecs(file_path)
+        v_args = ["-c:v", "copy"] if v_codec == "h264" else [
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+            "-pix_fmt", "yuv420p", "-vf", "scale='min(1280,iw)':-2",
+        ]
+        a_args = ["-c:a", "copy"] if a_codec == "aac" else ["-c:a", "aac", "-ac", "2", "-b:a", "128k"]
+
+        cmd = [
+            ffmpeg_bin,
+            "-v", "error",
+            "-i", str(file_path),
+            *v_args,
+            *a_args,
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-f", "mp4",
+            "pipe:1",
+        ]
+
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.close_connection = True
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        try:
+            assert proc.stdout is not None
+            while True:
+                chunk = proc.stdout.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except ConnectionError:
+            pass
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=2)
+
     def _handle_list_media(self, query: dict) -> None:
         rel_dir = query.get("dir", [""])[0]
         kind_filter = query.get("kind", ["all"])[0]
@@ -368,6 +448,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "used_bytes": usage.used,
                     "free_bytes": usage.free,
                 },
+                "capabilities": {
+                    "ffmpeg": bool(shutil.which("ffmpeg")),
+                },
             }
         )
 
@@ -407,6 +490,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "port": PORT,
                     "storage_free_gb": round(usage.free / (1024**3), 2),
                     "version": APP_VERSION,
+                    "ffmpeg": bool(shutil.which("ffmpeg")),
                 }
             )
             return
@@ -432,6 +516,18 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
             download = query.get("download", ["0"])[0] == "1"
             self._stream_media_file(file_path, download=download)
+            return
+
+        if route.startswith("/stream/"):
+            if not self._is_authenticated():
+                self._send_text("Unauthorized", 401)
+                return
+            try:
+                file_path = safe_media_path(route[len("/stream/"):])
+            except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            self._stream_transcoded_mp4(file_path)
             return
 
         if route in {"/login", "/login/"}:

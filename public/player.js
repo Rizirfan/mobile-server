@@ -29,11 +29,12 @@
     return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
   }
 
-  function createVideoPlayer(container, file) {
+  function createVideoPlayer(container, file, capabilities = {}) {
     const posKey = `pn_vid_pos:${file.path}`;
     const savedVol = Number.parseFloat(localStorage.getItem("pn_vid_vol") ?? "1");
     const savedMuted = localStorage.getItem("pn_vid_muted") === "1";
     let speedIdx = Math.max(0, SPEEDS.indexOf(Number.parseFloat(localStorage.getItem("pn_vid_speed") ?? "1")));
+    let triedTranscode = false;
 
     const stage = document.createElement("div");
     stage.className = "player-stage";
@@ -63,10 +64,60 @@
     const errorOverlay = document.createElement("div");
     errorOverlay.className = "player-error";
     errorOverlay.hidden = true;
-    errorOverlay.innerHTML = `
-      <p>Browser cannot play this video codec directly.</p>
-      <a class="btn primary small" href="${file.url}?download=1" download>Download / Open Externally</a>
-    `;
+
+    function showVideoError() {
+      const code = video.error ? video.error.code : 0;
+      const reason =
+        code === 1 ? "Playback aborted" :
+        code === 2 ? "Network error while streaming" :
+        code === 3 ? "Video decode error (unsupported codec)" :
+        code === 4 ? "Format or codec not supported by this browser" :
+        "Playback failed";
+
+      const fullStreamUrl = new URL(file.url, window.location.origin).href;
+      errorOverlay.innerHTML = "";
+
+      const titleEl = document.createElement("strong");
+      titleEl.textContent = `Cannot play ${file.name}`;
+
+      const reasonEl = document.createElement("span");
+      reasonEl.textContent = `${reason}${code ? ` (code ${code})` : ""}`;
+
+      const actionsEl = document.createElement("div");
+      actionsEl.className = "player-error-actions";
+
+      const dlEl = document.createElement("a");
+      dlEl.className = "btn primary small";
+      dlEl.href = `${file.url}?download=1`;
+      dlEl.setAttribute("download", "");
+      dlEl.textContent = "Download";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn secondary small";
+      copyBtn.textContent = "Copy Stream Link (VLC)";
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(fullStreamUrl);
+          copyBtn.textContent = "Copied!";
+        } catch {
+          copyBtn.textContent = fullStreamUrl;
+        }
+      });
+
+      actionsEl.append(dlEl, copyBtn);
+      errorOverlay.append(titleEl, reasonEl, actionsEl);
+
+      if (!capabilities.ffmpeg) {
+        const tipEl = document.createElement("small");
+        tipEl.innerHTML = "Install <code>ffmpeg</code> in Termux (<code>pkg install ffmpeg</code>) to stream MKV/AVI/HEVC in browser.";
+        errorOverlay.appendChild(tipEl);
+      }
+
+      errorOverlay.hidden = false;
+      controls.hidden = true;
+      centerBadge.hidden = true;
+    }
 
     // Bottom Control Bar
     const controls = document.createElement("div");
@@ -338,9 +389,15 @@
     video.addEventListener("waiting", () => stage.classList.add("is-buffering"));
     video.addEventListener("canplay", () => stage.classList.remove("is-buffering"));
     video.addEventListener("error", () => {
-      errorOverlay.hidden = false;
-      controls.hidden = true;
-      centerBadge.hidden = true;
+      if (!triedTranscode && capabilities.ffmpeg) {
+        triedTranscode = true;
+        flashHint("Transcoding…");
+        video.src = file.url.replace(/^\/media\//, "/stream/");
+        video.load();
+        video.play().catch(() => {});
+        return;
+      }
+      showVideoError();
     });
 
     video.addEventListener("click", (e) => {

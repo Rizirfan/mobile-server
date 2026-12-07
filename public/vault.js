@@ -27,6 +27,7 @@ const state = {
   uploadCanceled: false,
   pendingDelete: null,
   activePlayer: null,
+  capabilities: { ffmpeg: false },
 };
 
 const els = {
@@ -160,6 +161,7 @@ async function loadDirectory() {
     state.mediaRoot = data.media_root;
     state.folders = data.folders || [];
     state.files = data.files || [];
+    state.capabilities = data.capabilities || { ffmpeg: false };
 
     const counts = data.counts || {};
     for (const key of ["all", "video", "image", "audio", "file"]) {
@@ -385,7 +387,7 @@ function openPreviewAt(index) {
     img.alt = file.name;
     els.modalBody.appendChild(img);
   } else if (file.kind === "video") {
-    state.activePlayer = window.PocketPlayer.createVideoPlayer(els.modalBody, file);
+    state.activePlayer = window.PocketPlayer.createVideoPlayer(els.modalBody, file, state.capabilities);
   } else if (file.kind === "audio") {
     const audio = document.createElement("audio");
     audio.src = file.url;
