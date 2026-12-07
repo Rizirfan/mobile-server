@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketNode — Mobile Edge Server</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <main class="container">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot" id="status-dot"></span>
+        <span>PocketNode</span>
+      </div>
+      <span class="badge" id="status-badge">Checking status…</span>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">Termux × Cloudflare Tunnel</p>
+      <h1>Running live from an Android phone.</h1>
+      <p class="subtitle">
+        A zero-dependency personal server hosted in Termux and exposed securely
+        over HTTPS via Cloudflare Tunnel—no port forwarding required.
+      </p>
+
+      <div class="actions">
+        <a class="btn primary" href="/api/status" target="_blank" rel="noopener">
+          Inspect Live Status JSON
+        </a>
+        <a class="btn secondary" href="/health" target="_blank" rel="noopener">
+          Health Endpoint
+        </a>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="Server telemetry">
+      <article class="card">
+        <span class="label">Status</span>
+        <strong class="value" id="metric-status">—</strong>
+      </article>
+      <article class="card">
+        <span class="label">Server Uptime</span>
+        <strong class="value" id="metric-uptime">—</strong>
+      </article>
+      <article class="card">
+        <span class="label">Architecture</span>
+        <strong class="value" id="metric-arch">—</strong>
+      </article>
+      <article class="card">
+        <span class="label">Host</span>
+        <strong class="value" id="metric-host">—</strong>
+      </article>
+    </section>
+
+    <section class="stack">
+      <h2>Deployment Stack</h2>
+      <div class="stack-grid">
+        <div class="stack-item">
+          <h3>Termux Runtime</h3>
+          <p>Lightweight Linux environment on Android with OpenSSH remote access and wake-lock.</p>
+        </div>
+        <div class="stack-item">
+          <h3>Isolated Static Root</h3>
+          <p>Python HTTP server serving strictly from <code>public/</code> so repo files stay private.</p>
+        </div>
+        <div class="stack-item">
+          <h3>Cloudflare Edge</h3>
+          <p>Outbound <code>cloudflared</code> tunnel terminates TLS and hides your home IP address.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Served locally on port <code id="metric-port">8080</code></span>
+      <span id="last-updated">Updated just now</span>
+    </footer>
+  </main>
+
+  <script>
+    function formatUptime(seconds) {
+      const d = Math.floor(seconds / 86400);
+      const h = Math.floor((seconds % 86400) / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = Math.floor(seconds % 60);
+      if (d > 0) return `${d}d ${h}h ${m}m`;
+      if (h > 0) return `${h}h ${m}m ${s}s`;
+      if (m > 0) return `${m}m ${s}s`;
+      return `${s}s`;
+    }
+
+    async function refreshStatus() {
+      const badge = document.getElementById("status-badge");
+      const dot = document.getElementById("status-dot");
+      try {
+        const res = await fetch("/api/status", { cache: "no-store" });
+        if (!res.ok) throw new Error("Non-200 status");
+        const data = await res.json();
+
+        badge.textContent = "Online";
+        badge.classList.add("online");
+        dot.classList.add("online");
+
+        document.getElementById("metric-status").textContent = data.status;
+        document.getElementById("metric-uptime").textContent = formatUptime(data.uptime_seconds);
+        document.getElementById("metric-arch").textContent = data.arch;
+        document.getElementById("metric-host").textContent = data.hostname;
+        document.getElementById("metric-port").textContent = data.port;
+        document.getElementById("last-updated").textContent =
+          "Checked " + new Date().toLocaleTimeString();
+      } catch {
+        badge.textContent = "Offline";
+        badge.classList.remove("online");
+        dot.classList.remove("online");
+        document.getElementById("metric-status").textContent = "unreachable";
+      }
+    }
+
+    refreshStatus();
+    setInterval(refreshStatus, 10000);
+  </script>
+</body>
+</html>
