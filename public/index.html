@@ -77,7 +77,7 @@
     </section>
 
     <footer class="footer">
-      <span>Served locally on port <code id="metric-port">8080</code></span>
+      <span>Served locally on port <code id="metric-port">8080</code> · Build <code id="metric-version">—</code></span>
       <span id="last-updated">Updated just now</span>
     </footer>
   </main>
@@ -111,6 +111,7 @@
         document.getElementById("metric-arch").textContent = data.arch;
         document.getElementById("metric-host").textContent = data.hostname;
         document.getElementById("metric-port").textContent = data.port;
+        document.getElementById("metric-version").textContent = data.version || "dev";
         document.getElementById("last-updated").textContent =
           "Checked " + new Date().toLocaleTimeString();
       } catch {

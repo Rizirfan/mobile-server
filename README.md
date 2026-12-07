@@ -4,7 +4,8 @@ A lightweight, zero-dependency landing page and private **Media Vault** designed
 
 ## Features
 
-- **Landing Page (`/`)**: Live uptime, architecture, and free storage readout
+- **Landing Page (`/`)**: Live uptime, architecture, build commit, and free storage readout
+- **Auto-Deploy from Git (`supervisor.py`)**: Checks `origin/main` every 20 seconds, pulls new commits automatically (`git pull --ff-only`), and restarts the server cleanly without losing your `tmux` session or `.env`
 - **Protected Media Vault (`/vault`)**:
   - Cookie-authenticated login (auto-generates `.env` credentials on first run if missing)
   - Movie streaming with HTTP `206 Partial Content` byte-range seeking

@@ -12,7 +12,10 @@ from pathlib import Path
 import platform
 import secrets
 import shutil
+import signal
 import socket
+import subprocess
+import sys
 import time
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -21,6 +24,21 @@ PUBLIC_DIR = BASE_DIR / "public"
 ENV_FILE = BASE_DIR / ".env"
 START_TIME = time.monotonic()
 CHUNK_SIZE = 64 * 1024
+
+
+def detect_git_version() -> str:
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(BASE_DIR), "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+        return out.decode("utf-8").strip() or "dev"
+    except Exception:
+        return "dev"
+
+
+APP_VERSION = detect_git_version()
 
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".avif"}
@@ -146,6 +164,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
+
+    def end_headers(self) -> None:
+        path_only = urlparse(self.path).path
+        if path_only in {"/", "/vault"} or path_only.endswith((".html", ".css", ".js")):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
     def _send_json(self, payload: dict, status: int = 200, extra_headers: dict | None = None) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
@@ -358,6 +382,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "hostname": socket.gethostname(),
                     "port": PORT,
                     "storage_free_gb": round(usage.free / (1024**3), 2),
+                    "version": APP_VERSION,
                 }
             )
             return
@@ -520,15 +545,20 @@ def main() -> None:
     if not PUBLIC_DIR.is_dir():
         raise FileNotFoundError(f"Static directory missing: {PUBLIC_DIR}")
 
+    def _handle_sigterm(_signum, _frame):
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+
     MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer((HOST, PORT), MobileServerHandler)
-    print(f"PocketNode listening on http://{HOST}:{PORT}")
-    print(f"Static root: {PUBLIC_DIR}")
-    print(f"Media root:  {MEDIA_ROOT}")
+    print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
+    print(f"Static root: {PUBLIC_DIR}", flush=True)
+    print(f"Media root:  {MEDIA_ROOT}", flush=True)
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down PocketNode.")
+    except (KeyboardInterrupt, SystemExit):
+        print("\nShutting down PocketNode.", flush=True)
     finally:
         server.server_close()
 
