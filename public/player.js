@@ -1,21 +1,26 @@
 /**
- * Custom responsive HTML5 theater video player for PocketNode Media Vault.
- * Supports byte-range seeking, buffered progress, keyboard shortcuts,
- * touch double-tap +/-10s, playback speed, PiP, fullscreen, and resume position.
+ * Minimal theater video player for PocketNode Media Vault.
+ * Features: Fit/Fill/Stretch screen modes, minimal stroke icons, byte-range seeking,
+ * double-tap +/-10s, playback speed, PiP, fullscreen, and resume position.
  */
 (function () {
   const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+  const FIT_MODES = [
+    { id: "contain", label: "Fit" },
+    { id: "cover", label: "Fill" },
+    { id: "fill", label: "Stretch" },
+  ];
 
   const ICONS = {
-    play: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>`,
-    pause: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`,
-    back10: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>`,
-    fwd10: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>`,
-    volOn: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`,
-    volMute: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`,
-    pip: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"></rect></svg>`,
-    fsEnter: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`,
-    fsExit: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`,
+    play: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>`,
+    pause: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`,
+    centerPlay: `<svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>`,
+    volOn: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`,
+    volMute: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></svg>`,
+    fit: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><polyline points="9 9 7 9 7 11"></polyline><polyline points="15 15 17 15 17 13"></polyline></svg>`,
+    pip: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><rect x="13" y="13" width="6" height="4" rx="1" fill="currentColor"></rect></svg>`,
+    fsEnter: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`,
+    fsExit: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`,
   };
 
   function formatTime(sec) {
@@ -34,6 +39,8 @@
     const savedVol = Number.parseFloat(localStorage.getItem("pn_vid_vol") ?? "1");
     const savedMuted = localStorage.getItem("pn_vid_muted") === "1";
     let speedIdx = Math.max(0, SPEEDS.indexOf(Number.parseFloat(localStorage.getItem("pn_vid_speed") ?? "1")));
+    const savedFit = localStorage.getItem("pn_vid_fit") || "contain";
+    let fitIdx = Math.max(0, FIT_MODES.findIndex((m) => m.id === savedFit));
     let triedTranscode = false;
 
     const stage = document.createElement("div");
@@ -49,13 +56,13 @@
     video.volume = Number.isFinite(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 1;
     video.muted = savedMuted;
     video.playbackRate = SPEEDS[speedIdx];
+    video.style.objectFit = FIT_MODES[fitIdx].id;
 
-    // Buffering / Center feedback
     const centerBadge = document.createElement("button");
     centerBadge.type = "button";
     centerBadge.className = "player-center-btn";
-    centerBadge.setAttribute("aria-label", "Play or pause");
-    centerBadge.innerHTML = ICONS.play;
+    centerBadge.setAttribute("aria-label", "Play");
+    centerBadge.innerHTML = ICONS.centerPlay;
 
     const seekHint = document.createElement("div");
     seekHint.className = "player-seek-hint";
@@ -119,7 +126,6 @@
       centerBadge.hidden = true;
     }
 
-    // Bottom Control Bar
     const controls = document.createElement("div");
     controls.className = "player-controls";
 
@@ -155,25 +161,11 @@
     playBtn.setAttribute("aria-label", "Play");
     playBtn.innerHTML = ICONS.play;
 
-    const backBtn = document.createElement("button");
-    backBtn.type = "button";
-    backBtn.className = "player-btn";
-    backBtn.title = "Back 10s (J / Left)";
-    backBtn.setAttribute("aria-label", "Skip back 10 seconds");
-    backBtn.innerHTML = ICONS.back10;
-
-    const fwdBtn = document.createElement("button");
-    fwdBtn.type = "button";
-    fwdBtn.className = "player-btn";
-    fwdBtn.title = "Forward 10s (L / Right)";
-    fwdBtn.setAttribute("aria-label", "Skip forward 10 seconds");
-    fwdBtn.innerHTML = ICONS.fwd10;
-
     const timeEl = document.createElement("span");
     timeEl.className = "player-time";
     timeEl.textContent = "0:00 / 0:00";
 
-    left.append(playBtn, backBtn, fwdBtn, timeEl);
+    left.append(playBtn, timeEl);
 
     const right = document.createElement("div");
     right.className = "player-group";
@@ -198,6 +190,13 @@
     volSlider.setAttribute("aria-label", "Volume");
     volWrap.append(muteBtn, volSlider);
 
+    const fitBtn = document.createElement("button");
+    fitBtn.type = "button";
+    fitBtn.className = "player-btn player-pill-btn";
+    fitBtn.title = "Screen fit (Fit / Fill / Stretch)";
+    fitBtn.setAttribute("aria-label", "Screen fit mode");
+    fitBtn.innerHTML = `${ICONS.fit}<span>${FIT_MODES[fitIdx].label}</span>`;
+
     const speedBtn = document.createElement("button");
     speedBtn.type = "button";
     speedBtn.className = "player-btn player-speed";
@@ -206,7 +205,7 @@
 
     const pipBtn = document.createElement("button");
     pipBtn.type = "button";
-    pipBtn.className = "player-btn";
+    pipBtn.className = "player-btn player-pip-btn";
     pipBtn.title = "Picture-in-Picture";
     pipBtn.setAttribute("aria-label", "Picture-in-Picture");
     pipBtn.innerHTML = ICONS.pip;
@@ -219,7 +218,7 @@
     fsBtn.setAttribute("aria-label", "Toggle fullscreen");
     fsBtn.innerHTML = ICONS.fsEnter;
 
-    right.append(volWrap, speedBtn, pipBtn, fsBtn);
+    right.append(fitBtn, speedBtn, volWrap, pipBtn, fsBtn);
     row.append(left, right);
     controls.append(seekWrap, row);
     stage.append(video, centerBadge, seekHint, errorOverlay, controls);
@@ -264,11 +263,20 @@
       showControls();
     }
 
+    function cycleFitMode() {
+      fitIdx = (fitIdx + 1) % FIT_MODES.length;
+      const mode = FIT_MODES[fitIdx];
+      video.style.objectFit = mode.id;
+      localStorage.setItem("pn_vid_fit", mode.id);
+      fitBtn.querySelector("span").textContent = mode.label;
+      flashHint(mode.label);
+      showControls();
+    }
+
     function updatePlayUi() {
       const playing = !video.paused && !video.ended;
       playBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
       playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
-      centerBadge.innerHTML = playing ? ICONS.pause : ICONS.play;
       stage.classList.toggle("is-playing", playing);
       showControls();
     }
@@ -371,6 +379,9 @@
       } else if (key === "f") {
         e.preventDefault();
         toggleFullscreen();
+      } else if (key === "v" || key === "z") {
+        e.preventDefault();
+        cycleFitMode();
       } else if (key === ">" || key === ".") {
         speedIdx = (speedIdx + 1) % SPEEDS.length;
         video.playbackRate = SPEEDS[speedIdx];
@@ -430,8 +441,7 @@
 
     centerBadge.addEventListener("click", togglePlay);
     playBtn.addEventListener("click", togglePlay);
-    backBtn.addEventListener("click", () => seekBy(-10));
-    fwdBtn.addEventListener("click", () => seekBy(10));
+    fitBtn.addEventListener("click", cycleFitMode);
 
     seekInput.addEventListener("input", () => {
       scrubbing = true;

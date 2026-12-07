@@ -1054,17 +1054,22 @@ code {
 
 .player-center-btn {
   position: absolute;
-  width: 60px;
-  height: 60px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(9, 14, 24, 0.72);
-  color: #fff;
+  border: 0;
+  background: rgba(9, 14, 24, 0.42);
+  color: rgba(255, 255, 255, 0.92);
   display: grid;
   place-items: center;
   cursor: pointer;
-  backdrop-filter: blur(8px);
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.65));
   transition: opacity 0.18s ease, transform 0.15s ease;
+}
+
+.player-center-btn:hover {
+  transform: scale(1.06);
+  background: rgba(9, 14, 24, 0.62);
 }
 
 .player-stage.is-playing .player-center-btn {
@@ -1227,8 +1232,18 @@ code {
   width: auto;
   padding: 0 8px;
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.player-pill-btn {
+  width: auto;
+  padding: 0 8px;
+  gap: 5px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.76rem;
+  font-weight: 600;
 }
 
 .player-time {
@@ -1694,49 +1709,94 @@ code {
     flex: 1 1 auto;
   }
 
-  .vault-toolbar {
-    flex-direction: column;
-    align-items: stretch;
+  .vault-topbar {
+    padding: 8px 12px;
+    gap: 8px;
   }
 
-  .toolbar-actions {
-    width: 100%;
-  }
-
-  .toolbar-actions .btn {
-    flex: 1;
+  .vault-content {
+    padding: 12px 12px 32px;
   }
 
   .vault-controls {
     flex-direction: column;
     align-items: stretch;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .vault-heading {
+    font-size: 1.1rem;
   }
 
   .search-view-group {
     width: 100%;
     justify-content: space-between;
+    gap: 6px;
   }
 
   .search-input {
     max-width: none;
     flex: 1;
+    min-width: 0;
+  }
+
+  .mobile-only-flex {
+    margin-bottom: 12px;
   }
 
   .media-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 8px;
+  }
+
+  .media-card {
+    padding: 8px;
+    gap: 7px;
+    border-radius: 12px;
+  }
+
+  .media-name {
+    font-size: 0.84rem;
+  }
+
+  .media-size {
+    font-size: 0.72rem;
+  }
+
+  .media-actions {
+    gap: 6px;
+  }
+
+  .media-actions .btn.small {
+    min-height: 32px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+  }
+
+  .media-grid.list-view {
+    gap: 8px;
   }
 
   .media-grid.list-view .media-card {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  .media-grid.list-view .media-thumb {
+    width: 48px;
+    height: 44px;
   }
 
   .media-grid.list-view .media-actions {
-    width: 100%;
+    width: auto;
   }
 
   .media-grid.list-view .media-actions .btn {
-    flex: 1;
+    flex: initial;
+    padding: 0 9px;
+    min-height: 32px;
   }
 
   .modal {
@@ -1749,16 +1809,43 @@ code {
     max-height: 100dvh;
     border-radius: 0;
     border: 0;
-    padding: 14px;
+    padding: 0;
+    gap: 0;
+    background: #000;
+  }
+
+  .modal-header {
+    padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+    background: rgba(7, 11, 18, 0.92);
+    border-bottom: 1px solid var(--border);
+    gap: 8px;
+  }
+
+  .modal-title {
+    font-size: 0.86rem;
+  }
+
+  .modal-actions {
+    gap: 6px;
   }
 
   .modal-body {
     flex: 1;
+    background: #000;
   }
 
   .modal-body img,
   .modal-body video {
     max-height: 100%;
+    border-radius: 0;
+  }
+
+  .player-stage {
+    border-radius: 0;
+  }
+
+  .player-pip-btn {
+    display: none;
   }
 }
 
