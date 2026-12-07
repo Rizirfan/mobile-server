@@ -26,30 +26,57 @@
 
       <div class="topbar-actions" id="authed-controls" hidden>
         <a class="btn secondary small" href="/">Home</a>
-        <button class="btn secondary small" id="logout-btn" type="button">Log out</button>
+        <button class="btn secondary small" id="logout-btn" type="button">Sign out</button>
       </div>
     </header>
   </div>
 
   <main class="container">
+    <!-- Loading View -->
+    <section class="card loading-panel" id="loading-view">
+      <div class="spinner" aria-hidden="true"></div>
+      <span>Connecting to Media Vault…</span>
+    </section>
+
     <!-- Login View -->
-    <section class="card auth-card" id="login-view" hidden>
-      <h1>Unlock Media Vault</h1>
-      <p class="subtitle">
-        Sign in with the credentials from your phone's <code>.env</code> file to stream movies, browse photos, and upload files.
-      </p>
-      <form id="login-form" class="auth-form">
-        <label>
-          <span>Username</span>
-          <input class="input" type="text" id="login-user" value="admin" autocomplete="username" required />
-        </label>
-        <label>
-          <span>Password</span>
-          <input class="input" type="password" id="login-pass" autocomplete="current-password" required />
-        </label>
-        <p class="error-text" id="login-error" hidden></p>
-        <button class="btn primary" type="submit">Sign In</button>
-      </form>
+    <section class="auth-wrap" id="login-view" hidden>
+      <div class="card auth-card">
+        <div class="auth-header">
+          <div class="auth-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <h1>Sign in to Media Vault</h1>
+          <p class="subtitle">
+            Access your private movies, photos, and phone storage.
+          </p>
+        </div>
+
+        <form id="login-form" class="auth-form">
+          <label>
+            <span>Username</span>
+            <input class="input" type="text" id="login-user" value="admin" autocomplete="username" required />
+          </label>
+
+          <label>
+            <span>Password</span>
+            <div class="password-field">
+              <input class="input" type="password" id="login-pass" autocomplete="current-password" placeholder="Enter vault password" required />
+              <button class="password-toggle" id="toggle-pass" type="button" aria-label="Show password">Show</button>
+            </div>
+          </label>
+
+          <p class="error-text" id="login-error" hidden></p>
+          <button class="btn primary" id="login-submit" type="submit">Unlock Vault</button>
+        </form>
+
+        <div class="auth-footer">
+          <a class="text-link" href="/">← Server overview</a>
+          <span>Credentials in <code>.env</code></span>
+        </div>
+      </div>
     </section>
 
     <!-- Vault View -->
@@ -73,6 +100,7 @@
       <div class="vault-toolbar">
         <div class="breadcrumbs" id="breadcrumbs"></div>
         <div class="toolbar-actions">
+          <button class="btn secondary small" id="refresh-btn" type="button" title="Refresh folder">Refresh</button>
           <button class="btn secondary small" id="mkdir-btn" type="button">+ New Folder</button>
           <label class="btn primary small upload-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -103,6 +131,11 @@
             placeholder="Search files…"
             aria-label="Search files in current folder"
           />
+          <select class="select-input" id="sort-select" aria-label="Sort files">
+            <option value="name">Name</option>
+            <option value="newest">Newest</option>
+            <option value="largest">Largest</option>
+          </select>
           <div class="view-toggle" role="group" aria-label="Layout view">
             <button class="view-btn active" id="view-grid" type="button" title="Grid view" aria-label="Grid view">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -133,7 +166,10 @@
       <div class="upload-progress card" id="upload-progress" hidden>
         <div class="progress-head">
           <span id="upload-label">Uploading…</span>
-          <span id="upload-pct">0%</span>
+          <div class="topbar-actions">
+            <span id="upload-pct">0%</span>
+            <button class="btn secondary small" id="cancel-upload" type="button">Cancel</button>
+          </div>
         </div>
         <div class="progress-track">
           <div class="progress-bar" id="upload-bar"></div>
@@ -169,6 +205,35 @@
       <div class="modal-body" id="modal-body"></div>
     </div>
   </div>
+
+  <!-- New Folder Dialog -->
+  <div class="modal" id="mkdir-modal" hidden>
+    <div class="modal-backdrop" id="mkdir-cancel-bg"></div>
+    <form class="modal-dialog card dialog-box" id="mkdir-form">
+      <h2 class="dialog-title">Create New Folder</h2>
+      <p class="dialog-desc">Creates a folder inside the current directory on your phone.</p>
+      <input class="input" type="text" id="mkdir-input" placeholder="e.g. Movies, Vacation Photos" required />
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="mkdir-cancel" type="button">Cancel</button>
+        <button class="btn primary small" type="submit">Create Folder</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Delete Confirm Dialog -->
+  <div class="modal" id="delete-modal" hidden>
+    <div class="modal-backdrop" id="delete-cancel-bg"></div>
+    <div class="modal-dialog card dialog-box">
+      <h2 class="dialog-title">Delete from Phone Storage?</h2>
+      <p class="dialog-desc" id="delete-desc">This item will be permanently removed.</p>
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="delete-cancel" type="button">Cancel</button>
+        <button class="btn danger-solid small" id="delete-confirm" type="button">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
   <script src="/vault.js"></script>
 </body>

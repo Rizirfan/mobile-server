@@ -1,22 +1,35 @@
+function readDirFromHash() {
+  const hash = location.hash.replace(/^#/, "");
+  const params = new URLSearchParams(hash);
+  return params.get("dir") || "";
+}
+
 const state = {
-  dir: "",
+  dir: readDirFromHash(),
   kind: "all",
   search: "",
+  sort: localStorage.getItem("pn_vault_sort") || "name",
   view: localStorage.getItem("pn_vault_view") === "list" ? "list" : "grid",
   mediaRoot: "",
   folders: [],
   files: [],
   visibleFiles: [],
   previewIndex: -1,
+  activeXhr: null,
+  uploadCanceled: false,
+  pendingDelete: null,
 };
 
 const els = {
+  loadingView: document.getElementById("loading-view"),
   loginView: document.getElementById("login-view"),
   vaultView: document.getElementById("vault-view"),
   authedControls: document.getElementById("authed-controls"),
   loginForm: document.getElementById("login-form"),
   loginUser: document.getElementById("login-user"),
   loginPass: document.getElementById("login-pass"),
+  togglePass: document.getElementById("toggle-pass"),
+  loginSubmit: document.getElementById("login-submit"),
   loginError: document.getElementById("login-error"),
   logoutBtn: document.getElementById("logout-btn"),
   itemCount: document.getElementById("item-count"),
@@ -29,14 +42,17 @@ const els = {
   emptyState: document.getElementById("empty-state"),
   fileInput: document.getElementById("file-input"),
   dropzone: document.getElementById("dropzone"),
+  refreshBtn: document.getElementById("refresh-btn"),
   mkdirBtn: document.getElementById("mkdir-btn"),
   searchInput: document.getElementById("search-input"),
+  sortSelect: document.getElementById("sort-select"),
   viewGridBtn: document.getElementById("view-grid"),
   viewListBtn: document.getElementById("view-list"),
   uploadProgress: document.getElementById("upload-progress"),
   uploadLabel: document.getElementById("upload-label"),
   uploadPct: document.getElementById("upload-pct"),
   uploadBar: document.getElementById("upload-bar"),
+  cancelUpload: document.getElementById("cancel-upload"),
   modal: document.getElementById("preview-modal"),
   modalTitle: document.getElementById("modal-title"),
   modalBody: document.getElementById("modal-body"),
@@ -45,6 +61,17 @@ const els = {
   modalNext: document.getElementById("modal-next"),
   modalClose: document.getElementById("modal-close"),
   modalCloseBg: document.getElementById("modal-close-bg"),
+  mkdirModal: document.getElementById("mkdir-modal"),
+  mkdirForm: document.getElementById("mkdir-form"),
+  mkdirInput: document.getElementById("mkdir-input"),
+  mkdirCancel: document.getElementById("mkdir-cancel"),
+  mkdirCancelBg: document.getElementById("mkdir-cancel-bg"),
+  deleteModal: document.getElementById("delete-modal"),
+  deleteDesc: document.getElementById("delete-desc"),
+  deleteCancel: document.getElementById("delete-cancel"),
+  deleteCancelBg: document.getElementById("delete-cancel-bg"),
+  deleteConfirm: document.getElementById("delete-confirm"),
+  toastStack: document.getElementById("toast-stack"),
 };
 
 const ICONS = {
@@ -54,11 +81,29 @@ const ICONS = {
   file: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`,
 };
 
+function showToast(message, type = "info") {
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  els.toastStack.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
 function formatBytes(bytes) {
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   return `${(bytes / 1024 ** i).toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
+}
+
+function setDir(dir, pushHash = true) {
+  state.dir = dir;
+  if (pushHash) {
+    const nextHash = dir ? `#dir=${encodeURIComponent(dir)}` : "";
+    if (location.hash !== nextHash) {
+      history.pushState(null, "", nextHash || location.pathname);
+    }
+  }
 }
 
 function applyViewMode() {
@@ -69,46 +114,72 @@ function applyViewMode() {
 }
 
 async function checkAuth() {
-  const res = await fetch("/api/auth/me", { cache: "no-store" });
-  const data = await res.json();
-  if (data.authenticated) {
-    els.loginView.hidden = true;
-    els.vaultView.hidden = false;
-    els.authedControls.hidden = false;
-    applyViewMode();
-    await loadDirectory();
-  } else {
+  try {
+    const res = await fetch("/api/auth/me", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    els.loadingView.hidden = true;
+
+    if (data.authenticated) {
+      els.loginView.hidden = true;
+      els.vaultView.hidden = false;
+      els.authedControls.hidden = false;
+      els.sortSelect.value = state.sort;
+      applyViewMode();
+      await loadDirectory();
+    } else {
+      els.loginView.hidden = false;
+      els.vaultView.hidden = true;
+      els.authedControls.hidden = true;
+      els.loginPass.focus();
+    }
+  } catch (err) {
+    els.loadingView.hidden = true;
     els.loginView.hidden = false;
-    els.vaultView.hidden = true;
-    els.authedControls.hidden = true;
+    els.loginError.textContent = "Unable to reach server. Make sure the phone server is running.";
+    els.loginError.hidden = false;
   }
 }
 
 async function loadDirectory() {
   const params = new URLSearchParams({ dir: state.dir, kind: state.kind });
-  const res = await fetch(`/api/media?${params.toString()}`, { cache: "no-store" });
-  if (res.status === 401) {
-    await checkAuth();
-    return;
+  try {
+    const res = await fetch(`/api/media?${params.toString()}`, { cache: "no-store" });
+    if (res.status === 401) {
+      await checkAuth();
+      return;
+    }
+    const data = await res.json();
+    if (!res.ok) {
+      if (res.status === 404 && state.dir) {
+        setDir("");
+        await loadDirectory();
+        return;
+      }
+      showToast(data.error || "Failed to load folder", "error");
+      return;
+    }
+
+    state.mediaRoot = data.media_root;
+    state.folders = data.folders || [];
+    state.files = data.files || [];
+
+    const free = formatBytes(data.storage.free_bytes);
+    const total = formatBytes(data.storage.total_bytes);
+    const usedPct = data.storage.total_bytes
+      ? Math.min(100, Math.round((data.storage.used_bytes / data.storage.total_bytes) * 100))
+      : 0;
+
+    els.storagePill.textContent = `${free} free / ${total}`;
+    els.storagePct.textContent = `${usedPct}% used`;
+    els.storageBar.style.width = `${usedPct}%`;
+    els.storagePath.textContent = data.media_root;
+
+    renderBreadcrumbs(data.dir);
+    renderFilteredGrid();
+  } catch {
+    showToast("Connection error while loading folder", "error");
   }
-  const data = await res.json();
-  state.mediaRoot = data.media_root;
-  state.folders = data.folders || [];
-  state.files = data.files || [];
-
-  const free = formatBytes(data.storage.free_bytes);
-  const total = formatBytes(data.storage.total_bytes);
-  const usedPct = data.storage.total_bytes
-    ? Math.min(100, Math.round((data.storage.used_bytes / data.storage.total_bytes) * 100))
-    : 0;
-
-  els.storagePill.textContent = `${free} free / ${total}`;
-  els.storagePct.textContent = `${usedPct}% used`;
-  els.storageBar.style.width = `${usedPct}%`;
-  els.storagePath.textContent = data.media_root;
-
-  renderBreadcrumbs(data.dir);
-  renderFilteredGrid();
 }
 
 function renderBreadcrumbs(dir) {
@@ -118,7 +189,7 @@ function renderBreadcrumbs(dir) {
   rootBtn.className = "crumb";
   rootBtn.textContent = "Root";
   rootBtn.addEventListener("click", () => {
-    state.dir = "";
+    setDir("");
     loadDirectory();
   });
   els.breadcrumbs.appendChild(rootBtn);
@@ -139,11 +210,23 @@ function renderBreadcrumbs(dir) {
     btn.className = "crumb";
     btn.textContent = part;
     btn.addEventListener("click", () => {
-      state.dir = target;
+      setDir(target);
       loadDirectory();
     });
     els.breadcrumbs.appendChild(btn);
   }
+}
+
+function sortFiles(files) {
+  const list = [...files];
+  if (state.sort === "newest") {
+    list.sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name));
+  } else if (state.sort === "largest") {
+    list.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name));
+  } else {
+    list.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  return list;
 }
 
 function renderFilteredGrid() {
@@ -151,9 +234,10 @@ function renderFilteredGrid() {
   const folders = q
     ? state.folders.filter((f) => f.name.toLowerCase().includes(q))
     : state.folders;
-  const files = q
+  const filteredFiles = q
     ? state.files.filter((f) => f.name.toLowerCase().includes(q))
     : state.files;
+  const files = sortFiles(filteredFiles);
 
   state.visibleFiles = files;
   const totalCount = folders.length + files.length;
@@ -171,16 +255,18 @@ function renderGrid(folders, files) {
     const card = document.createElement("article");
     card.className = "card media-card";
 
+    const openFolder = () => {
+      setDir(folder.path);
+      state.search = "";
+      els.searchInput.value = "";
+      loadDirectory();
+    };
+
     const thumb = document.createElement("button");
     thumb.type = "button";
     thumb.className = "media-thumb";
     thumb.innerHTML = `<div class="thumb-type folder">${ICONS.folder}<span class="icon-badge">Folder</span></div>`;
-    thumb.addEventListener("click", () => {
-      state.dir = folder.path;
-      state.search = "";
-      els.searchInput.value = "";
-      loadDirectory();
-    });
+    thumb.addEventListener("click", openFolder);
 
     const meta = document.createElement("div");
     meta.className = "media-meta";
@@ -199,18 +285,13 @@ function renderGrid(folders, files) {
     openBtn.type = "button";
     openBtn.className = "btn secondary small";
     openBtn.textContent = "Open";
-    openBtn.addEventListener("click", () => {
-      state.dir = folder.path;
-      state.search = "";
-      els.searchInput.value = "";
-      loadDirectory();
-    });
+    openBtn.addEventListener("click", openFolder);
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn secondary small danger";
     delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () => deletePath(folder.path, folder.name));
+    delBtn.addEventListener("click", () => requestDelete(folder.path, folder.name));
     actions.append(openBtn, delBtn);
 
     card.append(thumb, meta, actions);
@@ -262,7 +343,7 @@ function renderGrid(folders, files) {
     delBtn.type = "button";
     delBtn.className = "btn secondary small danger";
     delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () => deletePath(file.path, file.name));
+    delBtn.addEventListener("click", () => requestDelete(file.path, file.name));
 
     actions.append(dl, delBtn);
     card.append(thumb, meta, actions);
@@ -270,8 +351,17 @@ function renderGrid(folders, files) {
   });
 }
 
+function stopActiveMedia() {
+  els.modalBody.querySelectorAll("video, audio").forEach((media) => {
+    media.pause();
+    media.removeAttribute("src");
+    media.load();
+  });
+}
+
 function openPreviewAt(index) {
   if (index < 0 || index >= state.visibleFiles.length) return;
+  stopActiveMedia();
   state.previewIndex = index;
   const file = state.visibleFiles[index];
 
@@ -309,29 +399,51 @@ function openPreviewAt(index) {
 }
 
 function closePreview() {
+  stopActiveMedia();
   els.modal.hidden = true;
   els.modalBody.innerHTML = "";
   state.previewIndex = -1;
 }
 
-async function deletePath(path, name) {
-  if (!confirm(`Delete "${name}" from phone storage?`)) return;
-  const res = await fetch("/api/media/delete", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
-  });
-  if (res.ok) {
-    await loadDirectory();
-  } else {
-    const data = await res.json().catch(() => ({}));
-    alert(data.error || "Delete failed");
+function requestDelete(path, name) {
+  state.pendingDelete = { path, name };
+  els.deleteDesc.textContent = `"${name}" will be permanently removed from your phone's storage.`;
+  els.deleteModal.hidden = false;
+  els.deleteConfirm.focus();
+}
+
+function closeDeleteModal() {
+  state.pendingDelete = null;
+  els.deleteModal.hidden = true;
+}
+
+async function confirmDelete() {
+  if (!state.pendingDelete) return;
+  const { path, name } = state.pendingDelete;
+  els.deleteConfirm.disabled = true;
+  try {
+    const res = await fetch("/api/media/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+    if (res.ok) {
+      closeDeleteModal();
+      showToast(`Deleted "${name}"`, "success");
+      await loadDirectory();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      showToast(data.error || "Delete failed", "error");
+    }
+  } finally {
+    els.deleteConfirm.disabled = false;
   }
 }
 
 function uploadSingleFile(file, index, total) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    state.activeXhr = xhr;
     const params = new URLSearchParams({ dir: state.dir, name: file.name });
     xhr.open("POST", `/api/media/upload?${params.toString()}`);
 
@@ -344,6 +456,7 @@ function uploadSingleFile(file, index, total) {
     });
 
     xhr.addEventListener("load", () => {
+      state.activeXhr = null;
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
@@ -351,7 +464,16 @@ function uploadSingleFile(file, index, total) {
       }
     });
 
-    xhr.addEventListener("error", () => reject(new Error("Network error during upload")));
+    xhr.addEventListener("abort", () => {
+      state.activeXhr = null;
+      reject(new Error("Upload canceled"));
+    });
+
+    xhr.addEventListener("error", () => {
+      state.activeXhr = null;
+      reject(new Error("Network error during upload"));
+    });
+
     xhr.send(file);
   });
 }
@@ -359,15 +481,23 @@ function uploadSingleFile(file, index, total) {
 async function handleUploads(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  state.uploadCanceled = false;
   els.uploadProgress.hidden = false;
 
+  let uploadedCount = 0;
   try {
     for (let i = 0; i < files.length; i++) {
+      if (state.uploadCanceled) break;
       await uploadSingleFile(files[i], i, files.length);
+      uploadedCount += 1;
+    }
+    if (uploadedCount > 0) {
+      showToast(`Saved ${uploadedCount} ${uploadedCount === 1 ? "file" : "files"} to phone`, "success");
     }
   } catch (err) {
-    alert(`Upload failed: ${err.message}`);
+    showToast(err.message === "Upload canceled" ? "Upload canceled" : `Upload failed: ${err.message}`, "error");
   } finally {
+    state.activeXhr = null;
     els.uploadProgress.hidden = true;
     els.uploadBar.style.width = "0%";
     els.fileInput.value = "";
@@ -375,24 +505,40 @@ async function handleUploads(fileList) {
   }
 }
 
+els.togglePass.addEventListener("click", () => {
+  const hidden = els.loginPass.type === "password";
+  els.loginPass.type = hidden ? "text" : "password";
+  els.togglePass.textContent = hidden ? "Hide" : "Show";
+});
+
 els.loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   els.loginError.hidden = true;
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username: els.loginUser.value.trim(),
-      password: els.loginPass.value,
-    }),
-  });
-  if (res.ok) {
-    els.loginPass.value = "";
-    await checkAuth();
-  } else {
-    const data = await res.json().catch(() => ({}));
-    els.loginError.textContent = data.error || "Login failed";
+  els.loginSubmit.disabled = true;
+  els.loginSubmit.textContent = "Signing in…";
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: els.loginUser.value.trim(),
+        password: els.loginPass.value,
+      }),
+    });
+    if (res.ok) {
+      els.loginPass.value = "";
+      await checkAuth();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      els.loginError.textContent = data.error || "Invalid username or password";
+      els.loginError.hidden = false;
+    }
+  } catch {
+    els.loginError.textContent = "Network error while signing in";
     els.loginError.hidden = false;
+  } finally {
+    els.loginSubmit.disabled = false;
+    els.loginSubmit.textContent = "Unlock Vault";
   }
 });
 
@@ -401,24 +547,57 @@ els.logoutBtn.addEventListener("click", async () => {
   await checkAuth();
 });
 
-els.mkdirBtn.addEventListener("click", async () => {
-  const name = prompt("New folder name:");
-  if (!name || !name.trim()) return;
+els.refreshBtn.addEventListener("click", () => loadDirectory());
+
+els.mkdirBtn.addEventListener("click", () => {
+  els.mkdirInput.value = "";
+  els.mkdirModal.hidden = false;
+  els.mkdirInput.focus();
+});
+
+function closeMkdirModal() {
+  els.mkdirModal.hidden = true;
+}
+
+els.mkdirCancel.addEventListener("click", closeMkdirModal);
+els.mkdirCancelBg.addEventListener("click", closeMkdirModal);
+
+els.mkdirForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = els.mkdirInput.value.trim();
+  if (!name) return;
   const res = await fetch("/api/media/mkdir", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dir: state.dir, name: name.trim() }),
+    body: JSON.stringify({ dir: state.dir, name }),
   });
   if (res.ok) {
+    closeMkdirModal();
+    showToast(`Created folder "${name}"`, "success");
     await loadDirectory();
   } else {
     const data = await res.json().catch(() => ({}));
-    alert(data.error || "Could not create folder");
+    showToast(data.error || "Could not create folder", "error");
   }
+});
+
+els.deleteCancel.addEventListener("click", closeDeleteModal);
+els.deleteCancelBg.addEventListener("click", closeDeleteModal);
+els.deleteConfirm.addEventListener("click", confirmDelete);
+
+els.cancelUpload.addEventListener("click", () => {
+  state.uploadCanceled = true;
+  if (state.activeXhr) state.activeXhr.abort();
 });
 
 els.searchInput.addEventListener("input", (e) => {
   state.search = e.target.value;
+  renderFilteredGrid();
+});
+
+els.sortSelect.addEventListener("change", (e) => {
+  state.sort = e.target.value;
+  localStorage.setItem("pn_vault_sort", state.sort);
   renderFilteredGrid();
 });
 
@@ -465,7 +644,14 @@ els.modalNext.addEventListener("click", () => openPreviewAt(state.previewIndex +
 els.modalClose.addEventListener("click", closePreview);
 els.modalCloseBg.addEventListener("click", closePreview);
 
+window.addEventListener("popstate", () => {
+  state.dir = readDirFromHash();
+  loadDirectory();
+});
+
 document.addEventListener("keydown", (e) => {
+  if (!els.mkdirModal.hidden && e.key === "Escape") closeMkdirModal();
+  if (!els.deleteModal.hidden && e.key === "Escape") closeDeleteModal();
   if (els.modal.hidden) return;
   if (e.key === "Escape") closePreview();
   if (e.key === "ArrowLeft" && state.previewIndex > 0) openPreviewAt(state.previewIndex - 1);

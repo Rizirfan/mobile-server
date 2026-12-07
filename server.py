@@ -307,19 +307,31 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         folders = []
         files = []
-        for entry in sorted(target_dir.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+        try:
+            entries = sorted(
+                target_dir.iterdir(),
+                key=lambda p: (not p.is_dir(), p.name.lower()),
+            )
+        except OSError as exc:
+            self._send_json({"error": f"Cannot read directory: {exc}"}, status=403)
+            return
+
+        for entry in entries:
             if entry.name.startswith("."):
                 continue
-            rel = entry.relative_to(MEDIA_ROOT).as_posix()
-            if entry.is_dir():
-                folders.append({"name": entry.name, "path": rel})
+            try:
+                rel = entry.relative_to(MEDIA_ROOT).as_posix()
+                if entry.is_dir():
+                    folders.append({"name": entry.name, "path": rel})
+                    continue
+                if not entry.is_file():
+                    continue
+                kind = classify_file(entry)
+                if kind_filter != "all" and kind != kind_filter:
+                    continue
+                stat = entry.stat()
+            except OSError:
                 continue
-            if not entry.is_file():
-                continue
-            kind = classify_file(entry)
-            if kind_filter != "all" and kind != kind_filter:
-                continue
-            stat = entry.stat()
             files.append(
                 {
                     "name": entry.name,
@@ -410,7 +422,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._stream_media_file(file_path, download=download)
             return
 
-        if route == "/vault":
+        if route in {"/vault", "/vault/", "/login", "/login/"}:
             self.path = "/vault.html"
 
         super().do_GET()

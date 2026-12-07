@@ -43,7 +43,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -351,6 +352,7 @@ code {
   font-size: 1.05rem;
   font-weight: 700;
   word-break: break-word;
+  font-variant-numeric: tabular-nums;
 }
 
 .section-title {
@@ -405,35 +407,142 @@ code {
   color: var(--muted);
 }
 
-/* Vault Layout */
+/* Vault & Login Layout */
+.loading-panel {
+  max-width: 360px;
+  margin: 64px auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.spinner {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(148, 163, 184, 0.25);
+  border-top-color: var(--accent);
+  animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.auth-wrap {
+  min-height: calc(100dvh - 140px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0;
+}
+
 .auth-card {
-  max-width: 430px;
-  margin: 32px auto;
-  padding: 26px;
+  width: min(430px, 100%);
+  padding: 30px 28px;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.auth-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
 }
 
 .auth-card h1 {
-  margin: 0 0 8px;
-  font-size: 1.45rem;
+  margin: 0;
+  font-size: 1.48rem;
+  letter-spacing: -0.02em;
+}
+
+.auth-card .subtitle {
+  margin: 0;
+  font-size: 0.92rem;
 }
 
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .auth-form label {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 0.84rem;
+  font-size: 0.83rem;
+  font-weight: 500;
   color: var(--muted);
 }
 
-.input {
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field .input {
+  padding-right: 64px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--text);
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.auth-footer {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.text-link {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
+}
+
+.input,
+.select-input {
   width: 100%;
-  background: rgba(9, 14, 24, 0.9);
+  background: rgba(9, 14, 24, 0.92);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -442,9 +551,27 @@ code {
   font-size: 0.94rem;
 }
 
-.input:focus {
+.select-input {
+  width: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.input:focus,
+.select-input:focus {
   border-color: var(--accent-border);
   outline: none;
+}
+
+.btn.danger-solid {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.btn.danger-solid:hover {
+  background: #ef4444;
 }
 
 .error-text {
@@ -713,6 +840,11 @@ code {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.media-card:hover .media-thumb img {
+  transform: scale(1.03);
 }
 
 .thumb-type {
@@ -887,6 +1019,66 @@ code {
 
 .modal-body audio {
   width: min(520px, 100%);
+}
+
+.dialog-box {
+  width: min(420px, 100%);
+  height: auto !important;
+  max-height: 90dvh;
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--border-strong) !important;
+  padding: 22px !important;
+}
+
+.dialog-title {
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+}
+
+.dialog-desc {
+  margin: 0 0 14px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.toast-stack {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast {
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  color: var(--text);
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+}
+
+.toast.error {
+  border-left-color: var(--red);
+}
+
+.toast.success {
+  border-left-color: var(--green);
 }
 
 /* Responsive Breakpoints */
