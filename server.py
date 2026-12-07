@@ -1,42 +1,354 @@
-"""Lightweight static + status HTTP server for Termux / mobile hosting."""
+"""Lightweight static + Media Vault HTTP server for Termux / mobile hosting."""
 
+from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import hmac
 import json
+import mimetypes
 import os
 from pathlib import Path
 import platform
+import secrets
+import shutil
 import socket
 import time
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
+ENV_FILE = BASE_DIR / ".env"
 START_TIME = time.monotonic()
+CHUNK_SIZE = 64 * 1024
+
+VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi"}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".avif"}
+AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac"}
+
+# Extra MIME types not always present in minimal OS registries
+mimetypes.add_type("video/mp4", ".mp4")
+mimetypes.add_type("video/webm", ".webm")
+mimetypes.add_type("video/x-matroska", ".mkv")
+mimetypes.add_type("video/quicktime", ".mov")
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/avif", ".avif")
+
+
+def load_dotenv(path: Path) -> None:
+    """Load key=value pairs from .env without overriding real environment vars."""
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def ensure_auth_config() -> tuple[str, str, str]:
+    """Return (username, password, signing_secret), auto-generating .env password if unset."""
+    user = os.environ.get("MEDIA_USER", "admin")
+    password = os.environ.get("MEDIA_PASS", "")
+    secret = os.environ.get("SESSION_SECRET", "")
+
+    generated = False
+    if not password:
+        password = secrets.token_urlsafe(12)
+        generated = True
+    if not secret:
+        secret = secrets.token_hex(32)
+
+    if generated and not ENV_FILE.exists():
+        ENV_FILE.write_text(
+            f"MEDIA_USER={user}\nMEDIA_PASS={password}\nSESSION_SECRET={secret}\n",
+            encoding="utf-8",
+        )
+        print(f"[PocketNode] Generated credentials in {ENV_FILE.name}: user={user} pass={password}")
+    elif generated:
+        print(f"[PocketNode] Temporary session password (set MEDIA_PASS in .env to persist): {password}")
+
+    return user, password, secret
+
+
+load_dotenv(ENV_FILE)
 
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8080"))
+MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
+MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
+AUTH_COOKIE = "pn_session"
+
+
+def make_session_token(username: str) -> str:
+    exp = int(time.time()) + 7 * 86400
+    payload = f"{username}:{exp}"
+    sig = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}:{sig}"
+
+
+def verify_session_token(token: str) -> str | None:
+    parts = token.split(":")
+    if len(parts) != 3:
+        return None
+    username, exp_str, sig = parts
+    try:
+        exp = int(exp_str)
+    except ValueError:
+        return None
+    if exp < time.time():
+        return None
+    expected = hmac.new(
+        SESSION_SECRET.encode("utf-8"),
+        f"{username}:{exp_str}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if hmac.compare_digest(sig, expected) and hmac.compare_digest(username, MEDIA_USER):
+        return username
+    return None
+
+
+def safe_media_path(rel_path: str) -> Path:
+    """Resolve a relative path inside MEDIA_ROOT, rejecting path traversal."""
+    cleaned = unquote(rel_path).lstrip("/").replace("\\", "/")
+    candidate = (MEDIA_ROOT / cleaned).resolve()
+    if candidate != MEDIA_ROOT and MEDIA_ROOT not in candidate.parents:
+        raise PermissionError("Path outside media root")
+    return candidate
+
+
+def classify_file(path: Path) -> str:
+    ext = path.suffix.lower()
+    if ext in VIDEO_EXTS:
+        return "video"
+    if ext in IMAGE_EXTS:
+        return "image"
+    if ext in AUDIO_EXTS:
+        return "audio"
+    return "file"
+
+
+def sanitize_filename(name: str) -> str:
+    base = Path(name).name.strip()
+    if not base or base in {".", ".."}:
+        raise ValueError("Invalid filename")
+    return base
 
 
 class MobileServerHandler(SimpleHTTPRequestHandler):
-    """Serve static assets strictly from public/ plus JSON health/status APIs."""
+    """Serve static assets strictly from public/, status APIs, and authenticated media vault."""
+
+    protocol_version = "HTTP/1.1"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
 
-    def _send_json(self, payload: dict, status: int = 200) -> None:
+    def _send_json(self, payload: dict, status: int = 200, extra_headers: dict | None = None) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_text(self, message: str, status: int) -> None:
+        body = message.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self, max_bytes: int = 64 * 1024) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise ValueError("Invalid Content-Length")
+        if length <= 0 or length > max_bytes:
+            raise ValueError("Invalid request body size")
+        raw = self.rfile.read(length)
+        return json.loads(raw.decode("utf-8"))
+
+    def _is_authenticated(self) -> bool:
+        cookie_header = self.headers.get("Cookie", "")
+        if not cookie_header:
+            return False
+        cookies = SimpleCookie()
+        cookies.load(cookie_header)
+        morsel = cookies.get(AUTH_COOKIE)
+        if not morsel:
+            return False
+        return verify_session_token(morsel.value) is not None
+
+    def _require_auth_json(self) -> bool:
+        if self._is_authenticated():
+            return True
+        self._send_json({"error": "Authentication required"}, status=401)
+        return False
+
+    def _stream_media_file(self, file_path: Path, download: bool = False) -> None:
+        if not file_path.is_file():
+            self._send_text("Not found", 404)
+            return
+
+        file_size = file_path.stat().st_size
+        mime_type, _ = mimetypes.guess_type(str(file_path))
+        mime_type = mime_type or "application/octet-stream"
+
+        range_header = self.headers.get("Range")
+        start = 0
+        end = file_size - 1
+        status_code = HTTPStatus.OK
+
+        if range_header and file_size > 0:
+            if not range_header.startswith("bytes="):
+                self._send_text("Invalid range", 416)
+                return
+            spec = range_header[6:].split(",", 1)[0].strip()
+            if "-" not in spec:
+                self._send_text("Invalid range", 416)
+                return
+            start_s, end_s = spec.split("-", 1)
+            try:
+                if start_s == "":
+                    suffix = int(end_s)
+                    if suffix <= 0:
+                        raise ValueError
+                    start = max(0, file_size - suffix)
+                    end = file_size - 1
+                else:
+                    start = int(start_s)
+                    end = int(end_s) if end_s else file_size - 1
+            except ValueError:
+                self._send_text("Invalid range", 416)
+                return
+
+            if start < 0 or start >= file_size or end < start:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
+            end = min(end, file_size - 1)
+            status_code = HTTPStatus.PARTIAL_CONTENT
+
+        content_length = (end - start + 1) if file_size > 0 else 0
+        self.send_response(status_code)
+        self.send_header("Content-Type", mime_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(content_length))
+        if status_code == HTTPStatus.PARTIAL_CONTENT:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        if download:
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(file_path.name)}")
+        self.end_headers()
+
+        if self.command == "HEAD" or content_length == 0:
+            return
+
+        remaining = content_length
+        try:
+            with file_path.open("rb") as f:
+                f.seek(start)
+                while remaining > 0:
+                    chunk = f.read(min(CHUNK_SIZE, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _handle_list_media(self, query: dict) -> None:
+        rel_dir = query.get("dir", [""])[0]
+        kind_filter = query.get("kind", ["all"])[0]
+        try:
+            target_dir = safe_media_path(rel_dir)
+        except PermissionError:
+            self._send_json({"error": "Invalid directory"}, status=403)
+            return
+
+        if not target_dir.is_dir():
+            self._send_json({"error": "Directory not found"}, status=404)
+            return
+
+        folders = []
+        files = []
+        for entry in sorted(target_dir.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+            if entry.name.startswith("."):
+                continue
+            rel = entry.relative_to(MEDIA_ROOT).as_posix()
+            if entry.is_dir():
+                folders.append({"name": entry.name, "path": rel})
+                continue
+            if not entry.is_file():
+                continue
+            kind = classify_file(entry)
+            if kind_filter != "all" and kind != kind_filter:
+                continue
+            stat = entry.stat()
+            files.append(
+                {
+                    "name": entry.name,
+                    "path": rel,
+                    "kind": kind,
+                    "size": stat.st_size,
+                    "modified": int(stat.st_mtime),
+                    "url": f"/media/{quote(rel)}",
+                }
+            )
+
+        usage = shutil.disk_usage(MEDIA_ROOT)
+        current_rel = "" if target_dir == MEDIA_ROOT else target_dir.relative_to(MEDIA_ROOT).as_posix()
+        self._send_json(
+            {
+                "dir": current_rel,
+                "media_root": str(MEDIA_ROOT),
+                "folders": folders,
+                "files": files,
+                "storage": {
+                    "total_bytes": usage.total,
+                    "used_bytes": usage.used,
+                    "free_bytes": usage.free,
+                },
+            }
+        )
+
+    def do_HEAD(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/media/"):
+            if not self._is_authenticated():
+                self._send_text("Unauthorized", 401)
+                return
+            try:
+                file_path = safe_media_path(parsed.path[len("/media/"):])
+            except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            self._stream_media_file(file_path)
+            return
+        super().do_HEAD()
+
     def do_GET(self) -> None:
-        route = self.path.split("?", 1)[0]
+        parsed = urlparse(self.path)
+        route = parsed.path
+        query = parse_qs(parsed.query)
+
         if route == "/health":
             self._send_json({"status": "ok"})
             return
+
         if route == "/api/status":
+            usage = shutil.disk_usage(MEDIA_ROOT)
             self._send_json(
                 {
                     "status": "online",
@@ -45,18 +357,174 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "system": platform.system(),
                     "hostname": socket.gethostname(),
                     "port": PORT,
+                    "storage_free_gb": round(usage.free / (1024**3), 2),
                 }
             )
             return
+
+        if route == "/api/auth/me":
+            self._send_json({"authenticated": self._is_authenticated(), "user": MEDIA_USER if self._is_authenticated() else None})
+            return
+
+        if route == "/api/media":
+            if not self._require_auth_json():
+                return
+            self._handle_list_media(query)
+            return
+
+        if route.startswith("/media/"):
+            if not self._is_authenticated():
+                self._send_text("Unauthorized", 401)
+                return
+            try:
+                file_path = safe_media_path(route[len("/media/"):])
+            except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            download = query.get("download", ["0"])[0] == "1"
+            self._stream_media_file(file_path, download=download)
+            return
+
+        if route == "/vault":
+            self.path = "/vault.html"
+
         super().do_GET()
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        route = parsed.path
+        query = parse_qs(parsed.query)
+
+        if route == "/api/auth/login":
+            try:
+                data = self._read_json_body()
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            user = str(data.get("username", ""))
+            pw = str(data.get("password", ""))
+            if hmac.compare_digest(user, MEDIA_USER) and hmac.compare_digest(pw, MEDIA_PASS):
+                token = make_session_token(user)
+                self._send_json(
+                    {"ok": True, "user": user},
+                    extra_headers={
+                        "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                    },
+                )
+            else:
+                self._send_json({"error": "Invalid username or password"}, status=401)
+            return
+
+        if route == "/api/auth/logout":
+            self._send_json(
+                {"ok": True},
+                extra_headers={"Set-Cookie": f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"},
+            )
+            return
+
+        if route == "/api/media/mkdir":
+            if not self._require_auth_json():
+                return
+            try:
+                data = self._read_json_body()
+                parent_rel = str(data.get("dir", ""))
+                folder_name = sanitize_filename(str(data.get("name", "")))
+                parent_dir = safe_media_path(parent_rel)
+                target = safe_media_path(f"{parent_rel}/{folder_name}" if parent_rel else folder_name)
+                if not parent_dir.is_dir():
+                    self._send_json({"error": "Parent directory not found"}, status=404)
+                    return
+                target.mkdir(exist_ok=True)
+                self._send_json({"ok": True, "path": target.relative_to(MEDIA_ROOT).as_posix()})
+            except (ValueError, PermissionError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/media/delete":
+            if not self._require_auth_json():
+                return
+            try:
+                data = self._read_json_body()
+                rel = str(data.get("path", ""))
+                target = safe_media_path(rel)
+                if target == MEDIA_ROOT:
+                    self._send_json({"error": "Cannot delete root directory"}, status=400)
+                    return
+                if not target.exists():
+                    self._send_json({"error": "Not found"}, status=404)
+                    return
+                if target.is_dir():
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+                self._send_json({"ok": True})
+            except (ValueError, PermissionError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/media/upload":
+            if not self._require_auth_json():
+                return
+            rel_dir = query.get("dir", [""])[0]
+            raw_name = query.get("name", [""])[0]
+            try:
+                length = int(self.headers.get("Content-Length", "-1"))
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._send_json({"error": "Content-Length header required"}, status=411)
+                return
+            try:
+                filename = sanitize_filename(raw_name)
+                target_dir = safe_media_path(rel_dir)
+                if not target_dir.is_dir():
+                    self._send_json({"error": "Target directory not found"}, status=404)
+                    return
+                dest = safe_media_path(f"{rel_dir}/{filename}" if rel_dir else filename)
+                tmp_dest = dest.with_name(f".{dest.name}.uploading.{secrets.token_hex(4)}")
+            except (ValueError, PermissionError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+
+            remaining = length
+            try:
+                with tmp_dest.open("wb") as out:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
+                        if not chunk:
+                            raise IOError("Upload interrupted before Content-Length reached")
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                tmp_dest.replace(dest)
+            except Exception as exc:
+                if tmp_dest.exists():
+                    tmp_dest.unlink(missing_ok=True)
+                self._send_json({"error": f"Upload failed: {exc}"}, status=500)
+                return
+
+            self._send_json(
+                {
+                    "ok": True,
+                    "name": dest.name,
+                    "path": dest.relative_to(MEDIA_ROOT).as_posix(),
+                    "size": dest.stat().st_size,
+                },
+                status=201,
+            )
+            return
+
+        self._send_json({"error": "Not found"}, status=404)
 
 
 def main() -> None:
     if not PUBLIC_DIR.is_dir():
         raise FileNotFoundError(f"Static directory missing: {PUBLIC_DIR}")
 
+    MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer((HOST, PORT), MobileServerHandler)
-    print(f"PocketNode listening on http://{HOST}:{PORT} (root: {PUBLIC_DIR})")
+    print(f"PocketNode listening on http://{HOST}:{PORT}")
+    print(f"Static root: {PUBLIC_DIR}")
+    print(f"Media root:  {MEDIA_ROOT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

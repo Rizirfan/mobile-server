@@ -1,40 +1,47 @@
-# PocketNode — Termux + Cloudflare Mobile Server
+# PocketNode — Termux + ngrok / Cloudflare Mobile Media Server
 
-A lightweight, zero-dependency landing page and status server designed to run on an Android phone inside **Termux** and expose over HTTPS with **Cloudflare Tunnel (`cloudflared`)**.
+A lightweight, zero-dependency landing page and private **Media Vault** designed to run on an Android phone in **Termux**—using your phone's storage to save and stream movies, photos, and files.
 
-## Project Structure
+## Features
 
-- `public/index.html` & `public/styles.css` — Landing page with live server status telemetry
-- `server.py` — Python 3 HTTP server serving strictly from `public/` plus `/health` and `/api/status`
-- `start.sh` — Termux launcher (acquires wake-lock if available and starts `server.py`)
+- **Landing Page (`/`)**: Live uptime, architecture, and free storage readout
+- **Protected Media Vault (`/vault`)**:
+  - Cookie-authenticated login (auto-generates `.env` credentials on first run if missing)
+  - Movie streaming with HTTP `206 Partial Content` byte-range seeking
+  - Photo gallery grid & lightbox preview
+  - Chunked streaming file uploads directly to phone storage (low RAM usage)
+  - Folder creation, deletion, and phone disk-usage meter
 
-## Run on Termux (Phone)
+## Setup on Termux (Phone)
 
-1. Install required packages in Termux:
+1. **Grant Termux access to Android shared storage** (run once on the phone and tap **Allow**):
    ```bash
-   pkg update && pkg upgrade -y
-   pkg install git python cloudflared tmux -y
+   termux-setup-storage
    ```
 
-2. Clone this repository:
+2. **Pull latest updates & make `start.sh` executable**:
    ```bash
-   git clone <YOUR_REPO_URL> mobile-server
-   cd mobile-server
+   cd ~/mobile-server
+   git pull
    chmod +x start.sh
    ```
 
-3. Start the server (inside `tmux` so it stays running after closing SSH):
+3. **Configure storage path & password**:
+   ```bash
+   cp .env.example .env
+   nano .env
+   ```
+   Set `MEDIA_PASS` to your own password and `MEDIA_DIR` to where you want movies/photos stored (for example `/data/data/com.termux/files/home/storage/shared/PocketNode` or `/data/data/com.termux/files/home/storage/movies`).
+
+4. **Start the server** (in `tmux`):
    ```bash
    tmux new -s server
    ./start.sh
    ```
 
-4. In another `tmux` window (`Ctrl+b` then `c`), start Cloudflare Tunnel:
-   - **Quick test URL:**
-     ```bash
-     cloudflared tunnel --url http://localhost:8080
-     ```
-   - **Permanent custom domain (with tunnel token):**
-     ```bash
-     cloudflared tunnel run --token <YOUR_TUNNEL_TOKEN>
-     ```
+5. **Expose via ngrok** (in a second `tmux` window):
+   ```bash
+   termux-chroot ngrok http --url=<your-domain>.ngrok-free.dev 8080
+   ```
+
+> **Tip for big movies:** For full-speed, zero-data-cap streaming at home, open `http://192.168.0.6:8080/vault` on your local Wi-Fi. Free ngrok plans have monthly bandwidth limits.

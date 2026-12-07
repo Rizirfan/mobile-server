@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketNode — Media Vault</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <main class="container">
+    <header class="topbar">
+      <div class="brand">
+        <a href="/" class="brand-link">
+          <span class="dot online"></span>
+          <span>PocketNode</span>
+        </a>
+        <span class="badge">Media Vault</span>
+      </div>
+      <div class="topbar-actions" id="authed-controls" hidden>
+        <span class="storage-pill" id="storage-pill">Storage: —</span>
+        <button class="btn secondary small" id="logout-btn" type="button">Log out</button>
+      </div>
+    </header>
+
+    <!-- Login View -->
+    <section class="card auth-card" id="login-view" hidden>
+      <h1>Unlock Media Vault</h1>
+      <p class="subtitle">
+        Sign in with the credentials from your phone's <code>.env</code> file to stream movies, view photos, and upload files.
+      </p>
+      <form id="login-form" class="auth-form">
+        <label>
+          <span>Username</span>
+          <input type="text" id="login-user" value="admin" autocomplete="username" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input type="password" id="login-pass" autocomplete="current-password" required />
+        </label>
+        <p class="error-text" id="login-error" hidden></p>
+        <button class="btn primary" type="submit">Sign In</button>
+      </form>
+    </section>
+
+    <!-- Vault View -->
+    <section id="vault-view" hidden>
+      <div class="vault-toolbar">
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="toolbar-actions">
+          <button class="btn secondary small" id="mkdir-btn" type="button">+ Folder</button>
+          <label class="btn primary small upload-btn">
+            Upload Files
+            <input type="file" id="file-input" multiple hidden />
+          </label>
+        </div>
+      </div>
+
+      <div class="filter-tabs" role="tablist" aria-label="Filter media">
+        <button class="tab active" data-kind="all" type="button">All</button>
+        <button class="tab" data-kind="video" type="button">Movies</button>
+        <button class="tab" data-kind="image" type="button">Photos</button>
+        <button class="tab" data-kind="file" type="button">Files</button>
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        <span>Drag &amp; drop movies or photos here to save directly to your phone's storage</span>
+      </div>
+
+      <div class="upload-progress card" id="upload-progress" hidden>
+        <div class="progress-head">
+          <span id="upload-label">Uploading…</span>
+          <span id="upload-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-bar" id="upload-bar"></div>
+        </div>
+      </div>
+
+      <div class="media-grid" id="media-grid"></div>
+      <p class="empty-state" id="empty-state" hidden>This folder is empty. Upload movies or photos to get started.</p>
+    </section>
+  </main>
+
+  <!-- Preview Modal -->
+  <div class="modal" id="preview-modal" hidden>
+    <div class="modal-backdrop" id="modal-close-bg"></div>
+    <div class="modal-dialog card">
+      <div class="modal-header">
+        <strong id="modal-title">Preview</strong>
+        <div class="modal-actions">
+          <a class="btn secondary small" id="modal-download" href="#" download>Download</a>
+          <button class="btn secondary small" id="modal-close" type="button">Close</button>
+        </div>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/vault.js"></script>
+</body>
+</html>
