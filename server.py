@@ -23,7 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
 ENV_FILE = BASE_DIR / ".env"
 START_TIME = time.monotonic()
-CHUNK_SIZE = 64 * 1024
+CHUNK_SIZE = 256 * 1024
 
 
 def detect_git_version() -> str:
@@ -46,6 +46,7 @@ AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac"}
 
 # Extra MIME types not always present in minimal OS registries
 mimetypes.add_type("video/mp4", ".mp4")
+mimetypes.add_type("video/mp4", ".m4v")
 mimetypes.add_type("video/webm", ".webm")
 mimetypes.add_type("video/x-matroska", ".mkv")
 mimetypes.add_type("video/quicktime", ".mov")
@@ -296,7 +297,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             pass
 
     def _handle_list_media(self, query: dict) -> None:

@@ -26,6 +26,7 @@ const state = {
   activeXhr: null,
   uploadCanceled: false,
   pendingDelete: null,
+  activePlayer: null,
 };
 
 const els = {
@@ -355,6 +356,10 @@ function renderGrid(folders, files) {
 }
 
 function stopActiveMedia() {
+  if (state.activePlayer) {
+    state.activePlayer.destroy();
+    state.activePlayer = null;
+  }
   els.modalBody.querySelectorAll("video, audio").forEach((media) => {
     media.pause();
     media.removeAttribute("src");
@@ -380,12 +385,7 @@ function openPreviewAt(index) {
     img.alt = file.name;
     els.modalBody.appendChild(img);
   } else if (file.kind === "video") {
-    const video = document.createElement("video");
-    video.src = file.url;
-    video.controls = true;
-    video.autoplay = true;
-    video.playsInline = true;
-    els.modalBody.appendChild(video);
+    state.activePlayer = window.PocketPlayer.createVideoPlayer(els.modalBody, file);
   } else if (file.kind === "audio") {
     const audio = document.createElement("audio");
     audio.src = file.url;
@@ -622,7 +622,7 @@ document.addEventListener("keydown", (e) => {
   if (!els.mkdirModal.hidden && e.key === "Escape") closeMkdirModal();
   if (!els.deleteModal.hidden && e.key === "Escape") closeDeleteModal();
   if (els.modal.hidden) return;
-  if (e.key === "Escape") closePreview();
+  if (e.key === "Escape" && !document.fullscreenElement) closePreview();
   if (e.key === "ArrowLeft" && state.previewIndex > 0) openPreviewAt(state.previewIndex - 1);
   if (e.key === "ArrowRight" && state.previewIndex < state.visibleFiles.length - 1) {
     openPreviewAt(state.previewIndex + 1);
