@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>PocketNode — Mobile Edge Server</title>
+  <title>PocketNode</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -24,114 +24,58 @@
       <div class="topbar-actions">
         <span class="badge" id="status-badge">
           <span class="dot" id="status-dot"></span>
-          <span id="status-text">Checking…</span>
+          <span id="status-text">Checking</span>
         </span>
-        <a class="btn primary small" href="/vault">Media Vault</a>
+        <a class="btn primary small" href="/vault">Vault</a>
       </div>
     </header>
   </div>
 
-  <main class="container">
-    <section class="hero-grid">
-      <div class="hero">
-        <h1>Your phone, now a <span>live personal server</span>.</h1>
-        <p class="subtitle">
-          Lightweight personal server running directly on Android with private movie
-          streaming, photo storage, and automatic Git deployments.
-        </p>
-
+  <main class="container home-minimal">
+    <section class="card home-header-card">
+      <div class="home-header-row">
+        <div>
+          <h1 class="home-title">Mobile Server</h1>
+          <p class="home-sub">Movies, photos, and file storage.</p>
+        </div>
         <div class="actions">
-          <a class="btn primary" href="/vault">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            Open Media Vault
-          </a>
-          <a class="btn secondary" href="/api/status" target="_blank" rel="noopener">
-            Status JSON
-          </a>
-          <a class="btn secondary" href="/health" target="_blank" rel="noopener">
-            Health
-          </a>
+          <a class="btn primary" href="/vault">Open Vault</a>
+          <a class="btn secondary" href="/api/status" target="_blank" rel="noopener">Status JSON</a>
         </div>
       </div>
 
-      <aside class="card telemetry-panel" aria-label="Server telemetry">
-        <div class="telemetry-head">
-          <span>Live Device Telemetry</span>
-          <code id="metric-version">build —</code>
+      <div class="telemetry-rows home-metrics" aria-label="Server telemetry">
+        <div class="telemetry-cell">
+          <span class="label">Status</span>
+          <strong class="value" id="metric-status">—</strong>
         </div>
-
-        <div class="telemetry-rows">
-          <div class="telemetry-cell">
-            <span class="label">Status</span>
-            <strong class="value" id="metric-status">—</strong>
-          </div>
-          <div class="telemetry-cell">
-            <span class="label">Uptime</span>
-            <strong class="value" id="metric-uptime">—</strong>
-          </div>
-          <div class="telemetry-cell">
-            <span class="label">Free Storage</span>
-            <strong class="value" id="metric-storage">—</strong>
-          </div>
-          <div class="telemetry-cell">
-            <span class="label">Architecture</span>
-            <strong class="value" id="metric-arch">—</strong>
-          </div>
-          <div class="telemetry-cell">
-            <span class="label">Host</span>
-            <strong class="value" id="metric-host">—</strong>
-          </div>
-          <div class="telemetry-cell">
-            <span class="label">Port</span>
-            <strong class="value" id="metric-port">8080</strong>
-          </div>
+        <div class="telemetry-cell">
+          <span class="label">Uptime</span>
+          <strong class="value" id="metric-uptime">—</strong>
         </div>
-      </aside>
-    </section>
+        <div class="telemetry-cell">
+          <span class="label">Free Storage</span>
+          <strong class="value" id="metric-storage">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <span class="label">Arch</span>
+          <strong class="value" id="metric-arch">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <span class="label">Host</span>
+          <strong class="value" id="metric-host">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <span class="label">Port</span>
+          <strong class="value" id="metric-port">8080</strong>
+        </div>
+      </div>
 
-    <section class="stack">
-      <h2 class="section-title">Node Architecture</h2>
-      <div class="stack-grid">
-        <article class="card stack-item">
-          <div class="stack-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="4 17 10 11 4 5"></polyline>
-              <line x1="12" y1="19" x2="20" y2="19"></line>
-            </svg>
-          </div>
-          <h3>Auto-Sync Supervisor</h3>
-          <p>Runs reliably in the background, auto-restarts on crash, and pulls new Git commits every 20 seconds.</p>
-        </article>
-
-        <article class="card stack-item">
-          <div class="stack-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="5 3 19 12 5 21 5 3"></polygon>
-            </svg>
-          </div>
-          <h3>Media Vault &amp; Streaming</h3>
-          <p>HTTP <code>206</code> byte-range video seeking and chunked uploads straight into phone storage.</p>
-        </article>
-
-        <article class="card stack-item">
-          <div class="stack-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            </svg>
-          </div>
-          <h3>Encrypted Tunnel Access</h3>
-          <p>Exposed securely over HTTPS without opening home router ports.</p>
-        </article>
+      <div class="home-meta-foot">
+        <code id="metric-version">build —</code>
+        <span id="last-updated">—</span>
       </div>
     </section>
-
-    <footer class="footer">
-      <span>PocketNode · Mobile Media Server</span>
-      <span id="last-updated">Checking connection…</span>
-    </footer>
   </main>
 
   <script>
@@ -166,14 +110,13 @@
         document.getElementById("metric-arch").textContent = data.arch;
         document.getElementById("metric-host").textContent = data.hostname;
         document.getElementById("metric-port").textContent = data.port;
-        document.getElementById("metric-version").textContent = `build ${data.version || "dev"}`;
-        document.getElementById("last-updated").textContent =
-          "Checked " + new Date().toLocaleTimeString();
+        document.getElementById("metric-version").textContent = data.version || "dev";
+        document.getElementById("last-updated").textContent = new Date().toLocaleTimeString();
       } catch {
         badge.classList.remove("online");
         dot.classList.remove("online");
         statusText.textContent = "Offline";
-        document.getElementById("metric-status").textContent = "unreachable";
+        document.getElementById("metric-status").textContent = "offline";
       }
     }
 

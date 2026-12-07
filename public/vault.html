@@ -3,15 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>PocketNode — Media Vault</title>
+  <title>Vault — PocketNode</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body>
+<body class="vault-body">
   <div class="bg-grid" aria-hidden="true"></div>
 
-  <div class="topbar-wrap">
-    <header class="topbar">
-      <div class="brand">
+  <div class="vault-shell">
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+    <aside class="vault-sidebar" id="vault-sidebar" aria-label="Vault navigation">
+      <div class="sidebar-header">
         <a href="/" class="brand-link">
           <span class="brand-logo" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -19,103 +21,140 @@
               <line x1="12" y1="18" x2="12.01" y2="18"></line>
             </svg>
           </span>
-          <span>PocketNode</span>
+          <span class="brand-name">PocketNode</span>
         </a>
-        <span class="badge">Media Vault</span>
+        <button class="btn secondary small icon-only mobile-only" id="sidebar-close" type="button" aria-label="Close navigation">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
 
-      <div class="topbar-actions" id="authed-controls" hidden>
-        <a class="btn secondary small" href="/">Home</a>
-        <button class="btn secondary small" id="logout-btn" type="button">Sign out</button>
+      <div class="sidebar-cta">
+        <label class="btn primary upload-btn full-width">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          Upload
+          <input type="file" id="file-input" multiple hidden />
+        </label>
+        <button class="btn secondary full-width" id="mkdir-btn" type="button">+ New Folder</button>
       </div>
-    </header>
-  </div>
 
-  <main class="container">
-    <!-- Loading View -->
-    <section class="card loading-panel" id="loading-view">
-      <div class="spinner" aria-hidden="true"></div>
-      <span>Connecting to Media Vault…</span>
-    </section>
+      <nav class="sidebar-nav" aria-label="Categories">
+        <button class="nav-item active" data-kind="all" type="button">
+          <span class="nav-label">All</span>
+          <span class="nav-count" id="count-all">0</span>
+        </button>
+        <button class="nav-item" data-kind="video" type="button">
+          <span class="nav-label">Movies</span>
+          <span class="nav-count" id="count-video">0</span>
+        </button>
+        <button class="nav-item" data-kind="image" type="button">
+          <span class="nav-label">Photos</span>
+          <span class="nav-count" id="count-image">0</span>
+        </button>
+        <button class="nav-item" data-kind="audio" type="button">
+          <span class="nav-label">Audio</span>
+          <span class="nav-count" id="count-audio">0</span>
+        </button>
+        <button class="nav-item" data-kind="file" type="button">
+          <span class="nav-label">Files</span>
+          <span class="nav-count" id="count-file">0</span>
+        </button>
+      </nav>
 
-    <!-- Login View -->
-    <section class="auth-wrap" id="login-view" hidden>
-      <div class="card auth-card">
-        <div class="auth-header">
-          <div class="auth-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-          </div>
-          <h1>Sign in to Media Vault</h1>
-          <p class="subtitle">
-            Access your private movies, photos, and phone storage.
-          </p>
-        </div>
-
-        <form id="login-form" class="auth-form">
-          <label>
-            <span>Username</span>
-            <input class="input" type="text" id="login-user" value="admin" autocomplete="username" required />
-          </label>
-
-          <label>
-            <span>Password</span>
-            <div class="password-field">
-              <input class="input" type="password" id="login-pass" autocomplete="current-password" placeholder="Enter vault password" required />
-              <button class="password-toggle" id="toggle-pass" type="button" aria-label="Show password">Show</button>
-            </div>
-          </label>
-
-          <p class="error-text" id="login-error" hidden></p>
-          <button class="btn primary" id="login-submit" type="submit">Unlock Vault</button>
-        </form>
-
-        <div class="auth-footer">
-          <a class="text-link" href="/">← Server overview</a>
-          <span>Credentials in <code>.env</code></span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Vault View -->
-    <section id="vault-view" hidden>
-      <div class="card storage-banner">
-        <div class="storage-info">
-          <span class="storage-title">Phone Storage · <span id="item-count">0 items</span></span>
-          <span class="storage-sub" id="storage-path">Loading path…</span>
-        </div>
-        <div class="storage-meter">
-          <div class="storage-meter-labels">
-            <span id="storage-pill">— free</span>
-            <span id="storage-pct">0% used</span>
+      <div class="sidebar-bottom">
+        <div class="storage-card">
+          <div class="storage-card-head">
+            <span>Storage</span>
+            <span id="storage-pct">0%</span>
           </div>
           <div class="progress-track">
             <div class="progress-bar" id="storage-bar"></div>
           </div>
+          <div class="storage-card-meta">
+            <span id="storage-pill">— free</span>
+          </div>
+          <span class="storage-path" id="storage-path" title=""></span>
+        </div>
+
+        <div class="sidebar-footer-links">
+          <a class="btn secondary small" href="/">Home</a>
+          <button class="btn secondary small danger" id="logout-btn" type="button">Sign out</button>
         </div>
       </div>
+    </aside>
 
-      <div class="vault-toolbar">
-        <div class="breadcrumbs" id="breadcrumbs"></div>
-        <div class="toolbar-actions">
-          <button class="btn secondary small" id="refresh-btn" type="button" title="Refresh folder">Refresh</button>
-          <button class="btn secondary small" id="mkdir-btn" type="button">+ New Folder</button>
-          <label class="btn primary small upload-btn">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
+    <div class="vault-main">
+      <header class="vault-topbar">
+        <div class="vault-topbar-left">
+          <button class="btn secondary small icon-only mobile-only" id="menu-btn" type="button" aria-label="Open navigation">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
             </svg>
+          </button>
+          <div class="breadcrumbs" id="breadcrumbs"></div>
+        </div>
+
+        <div class="vault-topbar-right">
+          <button class="btn secondary small" id="refresh-btn" type="button">Refresh</button>
+          <label class="btn primary small mobile-only upload-btn">
             Upload
-            <input type="file" id="file-input" multiple hidden />
+            <input type="file" id="file-input-mobile" multiple hidden />
           </label>
         </div>
-      </div>
+      </header>
 
-      <div class="vault-controls">
-        <div class="filter-tabs" role="tablist" aria-label="Filter media">
+      <main class="vault-content" id="dropzone">
+        <div class="vault-controls">
+          <div class="vault-status-row">
+            <h1 class="vault-heading" id="vault-heading">All</h1>
+            <span class="badge" id="item-count">0</span>
+          </div>
+
+          <div class="search-view-group">
+            <input
+              class="input search-input"
+              type="search"
+              id="search-input"
+              placeholder="Search…"
+              aria-label="Search files"
+            />
+            <select class="select-input" id="sort-select" aria-label="Sort files">
+              <option value="name">Name</option>
+              <option value="newest">Newest</option>
+              <option value="largest">Largest</option>
+            </select>
+            <div class="view-toggle" role="group" aria-label="View">
+              <button class="view-btn active" id="view-grid" type="button" title="Grid" aria-label="Grid">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="14" width="7" height="7"></rect>
+                  <rect x="3" y="14" width="7" height="7"></rect>
+                </svg>
+              </button>
+              <button class="view-btn" id="view-list" type="button" title="List" aria-label="List">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="8" y1="6" x2="21" y2="6"></line>
+                  <line x1="8" y1="12" x2="21" y2="12"></line>
+                  <line x1="8" y1="18" x2="21" y2="18"></line>
+                  <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                  <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                  <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-tabs mobile-only-flex" role="tablist" aria-label="Filter">
           <button class="tab active" data-kind="all" type="button">All</button>
           <button class="tab" data-kind="video" type="button">Movies</button>
           <button class="tab" data-kind="image" type="button">Photos</button>
@@ -123,63 +162,24 @@
           <button class="tab" data-kind="file" type="button">Files</button>
         </div>
 
-        <div class="search-view-group">
-          <input
-            class="input search-input"
-            type="search"
-            id="search-input"
-            placeholder="Search files…"
-            aria-label="Search files in current folder"
-          />
-          <select class="select-input" id="sort-select" aria-label="Sort files">
-            <option value="name">Name</option>
-            <option value="newest">Newest</option>
-            <option value="largest">Largest</option>
-          </select>
-          <div class="view-toggle" role="group" aria-label="Layout view">
-            <button class="view-btn active" id="view-grid" type="button" title="Grid view" aria-label="Grid view">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="7" height="7"></rect>
-                <rect x="14" y="3" width="7" height="7"></rect>
-                <rect x="14" y="14" width="7" height="7"></rect>
-                <rect x="3" y="14" width="7" height="7"></rect>
-              </svg>
-            </button>
-            <button class="view-btn" id="view-list" type="button" title="List view" aria-label="List view">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="8" y1="6" x2="21" y2="6"></line>
-                <line x1="8" y1="12" x2="21" y2="12"></line>
-                <line x1="8" y1="18" x2="21" y2="18"></line>
-                <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                <line x1="3" y1="18" x2="3.01" y2="18"></line>
-              </svg>
-            </button>
+        <div class="upload-progress card" id="upload-progress" hidden>
+          <div class="progress-head">
+            <span id="upload-label">Uploading…</span>
+            <div class="topbar-actions">
+              <span id="upload-pct">0%</span>
+              <button class="btn secondary small" id="cancel-upload" type="button">Cancel</button>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-bar" id="upload-bar"></div>
           </div>
         </div>
-      </div>
 
-      <div class="dropzone" id="dropzone">
-        <span>Drag &amp; drop movies, photos, or files here to save directly to your phone</span>
-      </div>
-
-      <div class="upload-progress card" id="upload-progress" hidden>
-        <div class="progress-head">
-          <span id="upload-label">Uploading…</span>
-          <div class="topbar-actions">
-            <span id="upload-pct">0%</span>
-            <button class="btn secondary small" id="cancel-upload" type="button">Cancel</button>
-          </div>
-        </div>
-        <div class="progress-track">
-          <div class="progress-bar" id="upload-bar"></div>
-        </div>
-      </div>
-
-      <div class="media-grid" id="media-grid"></div>
-      <p class="empty-state" id="empty-state" hidden>No matching items in this folder. Upload movies or photos to get started.</p>
-    </section>
-  </main>
+        <div class="media-grid" id="media-grid"></div>
+        <p class="empty-state" id="empty-state" hidden>Empty folder</p>
+      </main>
+    </div>
+  </div>
 
   <!-- Preview Modal -->
   <div class="modal" id="preview-modal" hidden>
@@ -188,12 +188,12 @@
       <div class="modal-header">
         <strong class="modal-title" id="modal-title">Preview</strong>
         <div class="modal-actions">
-          <button class="btn secondary small icon-only" id="modal-prev" type="button" title="Previous" aria-label="Previous item">
+          <button class="btn secondary small icon-only" id="modal-prev" type="button" title="Previous" aria-label="Previous">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
           </button>
-          <button class="btn secondary small icon-only" id="modal-next" type="button" title="Next" aria-label="Next item">
+          <button class="btn secondary small icon-only" id="modal-next" type="button" title="Next" aria-label="Next">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
@@ -210,12 +210,11 @@
   <div class="modal" id="mkdir-modal" hidden>
     <div class="modal-backdrop" id="mkdir-cancel-bg"></div>
     <form class="modal-dialog card dialog-box" id="mkdir-form">
-      <h2 class="dialog-title">Create New Folder</h2>
-      <p class="dialog-desc">Creates a folder inside the current directory on your phone.</p>
-      <input class="input" type="text" id="mkdir-input" placeholder="e.g. Movies, Vacation Photos" required />
+      <h2 class="dialog-title">New folder</h2>
+      <input class="input" type="text" id="mkdir-input" placeholder="Folder name" required />
       <div class="dialog-actions">
         <button class="btn secondary small" id="mkdir-cancel" type="button">Cancel</button>
-        <button class="btn primary small" type="submit">Create Folder</button>
+        <button class="btn primary small" type="submit">Create</button>
       </div>
     </form>
   </div>
@@ -224,8 +223,8 @@
   <div class="modal" id="delete-modal" hidden>
     <div class="modal-backdrop" id="delete-cancel-bg"></div>
     <div class="modal-dialog card dialog-box">
-      <h2 class="dialog-title">Delete from Phone Storage?</h2>
-      <p class="dialog-desc" id="delete-desc">This item will be permanently removed.</p>
+      <h2 class="dialog-title">Delete item?</h2>
+      <p class="dialog-desc" id="delete-desc"></p>
       <div class="dialog-actions">
         <button class="btn secondary small" id="delete-cancel" type="button">Cancel</button>
         <button class="btn danger-solid small" id="delete-confirm" type="button">Delete</button>

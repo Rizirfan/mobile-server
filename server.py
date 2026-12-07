@@ -167,9 +167,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         path_only = urlparse(self.path).path
-        if path_only in {"/", "/vault"} or path_only.endswith((".html", ".css", ".js")):
+        if path_only in {"/", "/vault", "/vault/", "/login", "/login/"} or path_only.endswith((".html", ".css", ".js")):
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
+
+    def _redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
 
     def _send_json(self, payload: dict, status: int = 200, extra_headers: dict | None = None) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
@@ -307,6 +314,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         folders = []
         files = []
+        counts = {"all": 0, "video": 0, "image": 0, "audio": 0, "file": 0}
         try:
             entries = sorted(
                 target_dir.iterdir(),
@@ -327,6 +335,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not entry.is_file():
                     continue
                 kind = classify_file(entry)
+                counts["all"] += 1
+                counts[kind] = counts.get(kind, 0) + 1
                 if kind_filter != "all" and kind != kind_filter:
                     continue
                 stat = entry.stat()
@@ -351,6 +361,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 "media_root": str(MEDIA_ROOT),
                 "folders": folders,
                 "files": files,
+                "counts": counts,
                 "storage": {
                     "total_bytes": usage.total,
                     "used_bytes": usage.used,
@@ -422,7 +433,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._stream_media_file(file_path, download=download)
             return
 
-        if route in {"/vault", "/vault/", "/login", "/login/"}:
+        if route in {"/login", "/login/"}:
+            if self._is_authenticated():
+                self._redirect("/vault")
+                return
+            self.path = "/login.html"
+
+        if route in {"/vault", "/vault/"}:
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
             self.path = "/vault.html"
 
         super().do_GET()

@@ -4,6 +4,14 @@ function readDirFromHash() {
   return params.get("dir") || "";
 }
 
+const KIND_TITLES = {
+  all: "All",
+  video: "Movies",
+  image: "Photos",
+  audio: "Audio",
+  file: "Files",
+};
+
 const state = {
   dir: readDirFromHash(),
   kind: "all",
@@ -21,17 +29,12 @@ const state = {
 };
 
 const els = {
-  loadingView: document.getElementById("loading-view"),
-  loginView: document.getElementById("login-view"),
-  vaultView: document.getElementById("vault-view"),
-  authedControls: document.getElementById("authed-controls"),
-  loginForm: document.getElementById("login-form"),
-  loginUser: document.getElementById("login-user"),
-  loginPass: document.getElementById("login-pass"),
-  togglePass: document.getElementById("toggle-pass"),
-  loginSubmit: document.getElementById("login-submit"),
-  loginError: document.getElementById("login-error"),
+  sidebar: document.getElementById("vault-sidebar"),
+  sidebarBackdrop: document.getElementById("sidebar-backdrop"),
+  menuBtn: document.getElementById("menu-btn"),
+  sidebarClose: document.getElementById("sidebar-close"),
   logoutBtn: document.getElementById("logout-btn"),
+  vaultHeading: document.getElementById("vault-heading"),
   itemCount: document.getElementById("item-count"),
   storagePath: document.getElementById("storage-path"),
   storagePill: document.getElementById("storage-pill"),
@@ -41,6 +44,7 @@ const els = {
   mediaGrid: document.getElementById("media-grid"),
   emptyState: document.getElementById("empty-state"),
   fileInput: document.getElementById("file-input"),
+  fileInputMobile: document.getElementById("file-input-mobile"),
   dropzone: document.getElementById("dropzone"),
   refreshBtn: document.getElementById("refresh-btn"),
   mkdirBtn: document.getElementById("mkdir-btn"),
@@ -96,6 +100,16 @@ function formatBytes(bytes) {
   return `${(bytes / 1024 ** i).toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
 }
 
+function openSidebar() {
+  els.sidebar.classList.add("open");
+  els.sidebarBackdrop.hidden = false;
+}
+
+function closeSidebar() {
+  els.sidebar.classList.remove("open");
+  els.sidebarBackdrop.hidden = true;
+}
+
 function setDir(dir, pushHash = true) {
   state.dir = dir;
   if (pushHash) {
@@ -106,6 +120,16 @@ function setDir(dir, pushHash = true) {
   }
 }
 
+function setKind(kind) {
+  state.kind = kind;
+  els.vaultHeading.textContent = KIND_TITLES[kind] || "All Media";
+  document.querySelectorAll("[data-kind]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.kind === kind);
+  });
+  closeSidebar();
+  loadDirectory();
+}
+
 function applyViewMode() {
   const isList = state.view === "list";
   els.mediaGrid.classList.toggle("list-view", isList);
@@ -113,40 +137,12 @@ function applyViewMode() {
   els.viewListBtn.classList.toggle("active", isList);
 }
 
-async function checkAuth() {
-  try {
-    const res = await fetch("/api/auth/me", { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    els.loadingView.hidden = true;
-
-    if (data.authenticated) {
-      els.loginView.hidden = true;
-      els.vaultView.hidden = false;
-      els.authedControls.hidden = false;
-      els.sortSelect.value = state.sort;
-      applyViewMode();
-      await loadDirectory();
-    } else {
-      els.loginView.hidden = false;
-      els.vaultView.hidden = true;
-      els.authedControls.hidden = true;
-      els.loginPass.focus();
-    }
-  } catch (err) {
-    els.loadingView.hidden = true;
-    els.loginView.hidden = false;
-    els.loginError.textContent = "Unable to reach server. Make sure the phone server is running.";
-    els.loginError.hidden = false;
-  }
-}
-
 async function loadDirectory() {
   const params = new URLSearchParams({ dir: state.dir, kind: state.kind });
   try {
     const res = await fetch(`/api/media?${params.toString()}`, { cache: "no-store" });
     if (res.status === 401) {
-      await checkAuth();
+      window.location.replace("/login");
       return;
     }
     const data = await res.json();
@@ -164,6 +160,12 @@ async function loadDirectory() {
     state.folders = data.folders || [];
     state.files = data.files || [];
 
+    const counts = data.counts || {};
+    for (const key of ["all", "video", "image", "audio", "file"]) {
+      const badge = document.getElementById(`count-${key}`);
+      if (badge) badge.textContent = counts[key] ?? 0;
+    }
+
     const free = formatBytes(data.storage.free_bytes);
     const total = formatBytes(data.storage.total_bytes);
     const usedPct = data.storage.total_bytes
@@ -174,6 +176,7 @@ async function loadDirectory() {
     els.storagePct.textContent = `${usedPct}% used`;
     els.storageBar.style.width = `${usedPct}%`;
     els.storagePath.textContent = data.media_root;
+    els.storagePath.title = data.media_root;
 
     renderBreadcrumbs(data.dir);
     renderFilteredGrid();
@@ -481,6 +484,7 @@ function uploadSingleFile(file, index, total) {
 async function handleUploads(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  closeSidebar();
   state.uploadCanceled = false;
   els.uploadProgress.hidden = false;
 
@@ -501,55 +505,24 @@ async function handleUploads(fileList) {
     els.uploadProgress.hidden = true;
     els.uploadBar.style.width = "0%";
     els.fileInput.value = "";
+    els.fileInputMobile.value = "";
     await loadDirectory();
   }
 }
 
-els.togglePass.addEventListener("click", () => {
-  const hidden = els.loginPass.type === "password";
-  els.loginPass.type = hidden ? "text" : "password";
-  els.togglePass.textContent = hidden ? "Hide" : "Show";
-});
-
-els.loginForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  els.loginError.hidden = true;
-  els.loginSubmit.disabled = true;
-  els.loginSubmit.textContent = "Signing in…";
-  try {
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: els.loginUser.value.trim(),
-        password: els.loginPass.value,
-      }),
-    });
-    if (res.ok) {
-      els.loginPass.value = "";
-      await checkAuth();
-    } else {
-      const data = await res.json().catch(() => ({}));
-      els.loginError.textContent = data.error || "Invalid username or password";
-      els.loginError.hidden = false;
-    }
-  } catch {
-    els.loginError.textContent = "Network error while signing in";
-    els.loginError.hidden = false;
-  } finally {
-    els.loginSubmit.disabled = false;
-    els.loginSubmit.textContent = "Unlock Vault";
-  }
-});
+els.menuBtn.addEventListener("click", openSidebar);
+els.sidebarClose.addEventListener("click", closeSidebar);
+els.sidebarBackdrop.addEventListener("click", closeSidebar);
 
 els.logoutBtn.addEventListener("click", async () => {
   await fetch("/api/auth/logout", { method: "POST" });
-  await checkAuth();
+  window.location.replace("/login");
 });
 
 els.refreshBtn.addEventListener("click", () => loadDirectory());
 
 els.mkdirBtn.addEventListener("click", () => {
+  closeSidebar();
   els.mkdirInput.value = "";
   els.mkdirModal.hidden = false;
   els.mkdirInput.focus();
@@ -614,6 +587,7 @@ els.viewListBtn.addEventListener("click", () => {
 });
 
 els.fileInput.addEventListener("change", (e) => handleUploads(e.target.files));
+els.fileInputMobile.addEventListener("change", (e) => handleUploads(e.target.files));
 
 els.dropzone.addEventListener("dragover", (e) => {
   e.preventDefault();
@@ -630,13 +604,8 @@ els.dropzone.addEventListener("drop", (e) => {
   handleUploads(e.dataTransfer.files);
 });
 
-document.querySelectorAll(".tab").forEach((tab) => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-    tab.classList.add("active");
-    state.kind = tab.dataset.kind;
-    loadDirectory();
-  });
+document.querySelectorAll("[data-kind]").forEach((btn) => {
+  btn.addEventListener("click", () => setKind(btn.dataset.kind));
 });
 
 els.modalPrev.addEventListener("click", () => openPreviewAt(state.previewIndex - 1));
@@ -660,4 +629,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-checkAuth();
+els.sortSelect.value = state.sort;
+applyViewMode();
+loadDirectory();
