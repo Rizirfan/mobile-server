@@ -34,12 +34,13 @@
           </svg>
           Refresh
         </button>
-        <a class="btn primary small" href="/vault.html">
+        <a class="btn primary small" href="/admin-root.html">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
           </svg>
-          User Vault
+          Root Manager
         </a>
+        <a class="btn secondary small" href="/vault.html">User Vault</a>
         <a class="btn secondary small" href="/">Home</a>
         <button class="btn secondary small danger" id="admin-logout" type="button">Sign out</button>
       </div>
@@ -53,10 +54,20 @@
           <h1 class="home-title">Admin Console</h1>
           <p class="home-sub" id="admin-subtitle">Loading server telemetry…</p>
         </div>
-        <span class="badge" id="admin-reg-badge">Registration: —</span>
+        <div class="admin-head-badges">
+          <span class="badge" id="admin-reg-badge">Registration: —</span>
+          <a class="btn secondary small" id="adm-status-json" href="/api/status" target="_blank" rel="noopener">Status JSON</a>
+        </div>
       </div>
 
-      <div class="telemetry-rows admin-metrics">
+      <div class="telemetry-rows admin-metrics" aria-label="Server telemetry">
+        <div class="telemetry-cell">
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
+            <span class="label">Status</span>
+          </div>
+          <strong class="value" id="adm-status">—</strong>
+        </div>
         <div class="telemetry-cell">
           <div class="telemetry-head-row">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><polyline points="12 7 12 12 15.5 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
@@ -73,10 +84,24 @@
         </div>
         <div class="telemetry-cell">
           <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect></svg>
-            <span class="label">Architecture</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
+            <span class="label">Arch</span>
           </div>
           <strong class="value" id="adm-arch">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><rect x="4" y="13" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect></svg>
+            <span class="label">Host</span>
+          </div>
+          <strong class="value" id="adm-host">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M8.5 16a5 5 0 0 1 7 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><circle cx="12" cy="19" r="1.2" fill="currentColor"></circle></svg>
+            <span class="label">Port</span>
+          </div>
+          <strong class="value" id="adm-port">—</strong>
         </div>
         <div class="telemetry-cell">
           <div class="telemetry-head-row">
@@ -102,33 +127,19 @@
       </div>
     </section>
 
-    <section class="card admin-section">
+    <section class="card admin-section admin-launch-card">
       <div class="admin-section-head">
         <div>
           <h2 class="section-title">Root Data Folder (CRUD)</h2>
-          <p class="home-sub" id="fs-root-label">Create, read, edit, rename, and delete files &amp; folders on mobile.</p>
+          <p class="home-sub" id="adm-root-preview">Create, read, edit text/configs, rename, upload, and delete files across mobile storage.</p>
         </div>
-        <div class="fs-scope-tabs" role="tablist" aria-label="Root folder scope">
-          <button class="tab active" id="scope-mobile-btn" data-scope="mobile" type="button">Mobile Root</button>
-          <button class="tab" id="scope-media-btn" data-scope="media" type="button">Media Root</button>
-        </div>
+        <a class="btn primary" href="/admin-root.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+          </svg>
+          Open Root Manager
+        </a>
       </div>
-
-      <div class="fs-toolbar">
-        <div class="breadcrumbs" id="fs-breadcrumbs"></div>
-        <div class="fs-toolbar-actions">
-          <input class="input fs-filter-input" type="search" id="fs-filter-input" placeholder="Filter folder…" aria-label="Filter root folder" />
-          <button class="btn secondary small" id="fs-new-file-btn" type="button">+ New File</button>
-          <button class="btn secondary small" id="fs-new-folder-btn" type="button">+ New Folder</button>
-          <label class="btn primary small upload-btn">
-            Upload
-            <input type="file" id="fs-upload-input" multiple hidden />
-          </label>
-        </div>
-      </div>
-
-      <div class="admin-user-list" id="fs-list"></div>
-      <p class="empty-state" id="fs-empty" hidden>This folder is empty.</p>
     </section>
 
     <section class="card admin-section">
@@ -145,51 +156,7 @@
     </section>
   </main>
 
-  <!-- Create / Edit File Modal -->
-  <div class="modal" id="fs-editor-modal" hidden>
-    <div class="modal-backdrop" id="fs-editor-bg"></div>
-    <form class="modal-dialog card fs-editor-dialog" id="fs-editor-form">
-      <div class="modal-header">
-        <strong class="modal-title" id="fs-editor-title">New File</strong>
-        <button class="btn secondary small" id="fs-editor-cancel" type="button">Cancel</button>
-      </div>
-      <div class="fs-editor-fields">
-        <input class="input" type="text" id="fs-editor-name" placeholder="Filename (e.g. notes.txt, config.json)" required />
-        <textarea class="input fs-editor-textarea" id="fs-editor-content" rows="12" placeholder="File contents…"></textarea>
-      </div>
-      <div class="dialog-actions">
-        <button class="btn primary small" id="fs-editor-save" type="submit">Save File</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Admin New Folder Modal -->
-  <div class="modal" id="fs-mkdir-modal" hidden>
-    <div class="modal-backdrop" id="fs-mkdir-bg"></div>
-    <form class="modal-dialog card dialog-box" id="fs-mkdir-form">
-      <h2 class="dialog-title">Create folder</h2>
-      <input class="input" type="text" id="fs-mkdir-input" placeholder="Folder name" required />
-      <div class="dialog-actions">
-        <button class="btn secondary small" id="fs-mkdir-cancel" type="button">Cancel</button>
-        <button class="btn primary small" type="submit">Create</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Admin Rename Modal -->
-  <div class="modal" id="fs-rename-modal" hidden>
-    <div class="modal-backdrop" id="fs-rename-bg"></div>
-    <form class="modal-dialog card dialog-box" id="fs-rename-form">
-      <h2 class="dialog-title">Rename item</h2>
-      <input class="input" type="text" id="fs-rename-input" placeholder="New name" required />
-      <div class="dialog-actions">
-        <button class="btn secondary small" id="fs-rename-cancel" type="button">Cancel</button>
-        <button class="btn primary small" type="submit">Rename</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Delete Item / User Modal -->
+  <!-- Delete User Modal -->
   <div class="modal" id="user-delete-modal" hidden>
     <div class="modal-backdrop" id="user-delete-bg"></div>
     <div class="modal-dialog card dialog-box">

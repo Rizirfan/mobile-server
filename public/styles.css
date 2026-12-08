@@ -1463,6 +1463,142 @@ code {
 }
 
 /* Minimal Home Layout */
+/* Pleasant Centered Home Layout */
+.home-pleasant {
+  max-width: 780px;
+  padding-top: 8px;
+}
+
+.home-welcome-card {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 30px 26px;
+}
+
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.home-emblem {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(47, 158, 115, 0.28), rgba(226, 164, 75, 0.16));
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 14px 28px -14px rgba(47, 158, 115, 0.55), inset 0 1px 0 rgba(255, 250, 240, 0.22);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.home-hero-title {
+  margin: 0;
+  font-size: clamp(1.55rem, 3.2vw, 2.05rem);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.home-hero-sub {
+  margin: 0;
+  max-width: 480px;
+  color: var(--muted);
+  font-size: 0.96rem;
+}
+
+.portal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.portal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 22, 18, 0.72);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.05);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.portal-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-border);
+  background: rgba(24, 35, 29, 0.9);
+  box-shadow: 0 16px 32px -18px rgba(4, 9, 7, 0.85), inset 0 1px 0 rgba(255, 250, 240, 0.08);
+}
+
+.portal-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.portal-icon.user {
+  background: var(--amber-soft);
+  border: 1px solid rgba(226, 164, 75, 0.35);
+  color: var(--amber);
+}
+
+.portal-icon.admin {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+}
+
+.portal-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.portal-copy strong {
+  font-size: 1.02rem;
+  letter-spacing: -0.01em;
+}
+
+.portal-copy span {
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.portal-arrow {
+  margin-top: auto;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.admin-head-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .home-welcome-card {
+    padding: 22px 18px;
+  }
+
+  .portal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .home-minimal {
   max-width: 820px;
 }
@@ -1708,7 +1844,7 @@ code {
 }
 
 .admin-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
 }
 
 .admin-user-list {
@@ -1761,63 +1897,97 @@ code {
   gap: 8px;
 }
 
-.fs-scope-tabs {
-  display: flex;
+.sidebar-cta-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
-.fs-toolbar {
+.sidebar-group {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scope-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 16, 14, 0.85);
+  border: 1px solid var(--border);
+}
+
+.scope-pill {
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.scope-pill.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.fs-explorer-list.list-view {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
-.fs-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.fs-explorer-list.grid-view {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
 }
 
-.fs-filter-input {
-  width: 180px;
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: 0.84rem;
-}
-
-.fs-item-row {
+.fs-explorer-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
-  padding: 11px 13px;
-  border-radius: var(--radius-sm);
-  background: rgba(15, 22, 18, 0.72);
-  border: 1px solid var(--border);
-  transition: border-color 0.16s ease;
+  padding: 12px 14px;
+  transition: border-color 0.16s ease, transform 0.16s ease;
 }
 
-.fs-item-row:hover {
+.fs-explorer-card:hover {
   border-color: var(--border-strong);
 }
 
-.fs-item-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  flex: 1 1 240px;
+.fs-explorer-list.grid-view .fs-explorer-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
 }
 
-.fs-item-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+.fs-card-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fs-card-main.static {
+  cursor: default;
+}
+
+.fs-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1825,29 +1995,55 @@ code {
   color: var(--muted);
 }
 
-.fs-item-icon.folder {
+.fs-card-icon.folder {
   background: var(--amber-soft);
   color: var(--amber);
 }
 
-.fs-item-icon.video {
+.fs-card-icon.video {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
 
-.fs-item-meta {
+.fs-card-icon.audio {
+  background: var(--amber-soft);
+  color: #e9c46a;
+}
+
+.fs-card-meta {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.fs-item-name {
-  font-size: 0.92rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.fs-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.fs-explorer-list.grid-view .fs-card-actions .btn {
+  flex: 1;
+}
+
+@media (max-width: 920px) {
+  .desktop-only {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .fs-explorer-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fs-card-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 
 .fs-editor-dialog {

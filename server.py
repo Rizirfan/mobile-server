@@ -899,6 +899,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
             self.path = "/admin.html"
 
+        if route in {"/admin-root", "/admin-root/"}:
+            auth_user = self._authenticated_user()
+            if not auth_user:
+                self._redirect("/admin-login")
+                return
+            if user_role(auth_user) != "admin":
+                self._redirect("/vault")
+                return
+            self.path = "/admin-root.html"
+
         if route in {"/vault", "/vault/"}:
             if not self._is_authenticated():
                 self._redirect("/login")

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Root Data Manager — PocketNode Admin</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="vault-body">
+  <a class="skip-link" href="#fs-dropzone">Skip to root files</a>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <div class="vault-shell">
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+    <aside class="vault-sidebar" id="vault-sidebar" aria-label="Root Manager navigation">
+      <div class="sidebar-header">
+        <a href="/" class="brand-link">
+          <span class="brand-logo" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <rect x="6" y="2.5" width="12" height="19" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></rect>
+              <rect x="8.5" y="5.5" width="7" height="10.5" rx="1.2" fill="currentColor" fill-opacity="0.22"></rect>
+              <circle cx="12" cy="18.3" r="0.9" fill="currentColor"></circle>
+            </svg>
+          </span>
+          <span class="brand-name">Root Manager</span>
+        </a>
+        <button class="btn secondary small icon-only mobile-only" id="sidebar-close" type="button" aria-label="Close navigation">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-cta">
+        <label class="btn primary upload-btn full-width">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          Upload Files
+          <input type="file" id="fs-upload-input" multiple hidden />
+        </label>
+        <div class="sidebar-cta-pair">
+          <button class="btn secondary small" id="fs-new-file-btn" type="button">+ New File</button>
+          <button class="btn secondary small" id="fs-new-folder-btn" type="button">+ Folder</button>
+        </div>
+      </div>
+
+      <div class="sidebar-group">
+        <span class="nav-section-label">Storage Scope</span>
+        <div class="scope-switch" role="tablist" aria-label="Root folder scope">
+          <button class="scope-pill active" data-scope="mobile" type="button">Mobile Root</button>
+          <button class="scope-pill" data-scope="media" type="button">Media Root</button>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Item filters">
+        <span class="nav-section-label">Filter Items</span>
+        <button class="nav-item active" data-fs-filter="all" type="button">
+          <span class="nav-label-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.7"></rect><rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.7"></rect><rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.7"></rect><rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.7"></rect></svg>
+            <span class="nav-label">All Items</span>
+          </span>
+          <span class="nav-count" id="fs-count-all">0</span>
+        </button>
+        <button class="nav-item" data-fs-filter="folder" type="button">
+          <span class="nav-label-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></svg>
+            <span class="nav-label">Folders</span>
+          </span>
+          <span class="nav-count" id="fs-count-folder">0</span>
+        </button>
+        <button class="nav-item" data-fs-filter="editable" type="button">
+          <span class="nav-label-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l5 5v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4.5A1.5 1.5 0 0 1 6.5 3z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"></path><line x1="8" y1="12" x2="16" y2="12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line><line x1="8" y1="16" x2="13" y2="16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line></svg>
+            <span class="nav-label">Text / Config</span>
+          </span>
+          <span class="nav-count" id="fs-count-editable">0</span>
+        </button>
+        <button class="nav-item" data-fs-filter="media" type="button">
+          <span class="nav-label-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"></rect><polygon points="10 9 15 12 10 15 10 9" fill="currentColor"></polygon></svg>
+            <span class="nav-label">Media</span>
+          </span>
+          <span class="nav-count" id="fs-count-media">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="storage-card">
+          <div class="storage-card-head">
+            <span>Device Storage</span>
+            <span id="fs-storage-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-bar" id="fs-storage-bar"></div>
+          </div>
+          <div class="storage-card-meta">
+            <span id="fs-storage-pill">— free</span>
+          </div>
+          <span class="storage-path" id="fs-root-path" title="">—</span>
+        </div>
+
+        <div class="sidebar-footer-links">
+          <a class="btn secondary small" href="/admin.html">Admin Console</a>
+          <a class="btn secondary small" href="/vault.html">User Vault</a>
+          <a class="btn secondary small" href="/">Home</a>
+          <button class="btn secondary small danger" id="admin-logout" type="button">Sign out</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="vault-main">
+      <header class="vault-topbar">
+        <div class="vault-topbar-left">
+          <button class="btn secondary small icon-only mobile-only" id="menu-btn" type="button" aria-label="Open navigation">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div class="breadcrumbs" id="fs-breadcrumbs"></div>
+        </div>
+
+        <div class="vault-topbar-right">
+          <button class="btn secondary small icon-only" id="fs-refresh-btn" type="button" title="Refresh" aria-label="Refresh">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </button>
+          <a class="btn secondary small desktop-only" href="/admin.html">Back to Admin</a>
+          <label class="btn primary small mobile-only upload-btn">
+            Upload
+            <input type="file" id="fs-upload-mobile" multiple hidden />
+          </label>
+        </div>
+      </header>
+
+      <main class="vault-content" id="fs-dropzone">
+        <div class="vault-controls">
+          <div class="vault-status-row">
+            <h1 class="vault-heading" id="fs-heading">Mobile Root</h1>
+            <span class="badge" id="fs-item-count">0 items</span>
+          </div>
+
+          <div class="search-view-group">
+            <input
+              class="input search-input"
+              type="search"
+              id="fs-filter-input"
+              placeholder="Search current folder…"
+              aria-label="Search current folder"
+            />
+            <select class="select-input" id="fs-sort-select" aria-label="Sort items">
+              <option value="name">Name</option>
+              <option value="newest">Newest</option>
+              <option value="largest">Largest</option>
+            </select>
+            <div class="view-toggle" role="group" aria-label="Layout view">
+              <button class="view-btn active" id="fs-view-list" type="button" title="List view" aria-label="List view">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="8" y1="6" x2="21" y2="6"></line>
+                  <line x1="8" y1="12" x2="21" y2="12"></line>
+                  <line x1="8" y1="18" x2="21" y2="18"></line>
+                  <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                  <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                  <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                </svg>
+              </button>
+              <button class="view-btn" id="fs-view-grid" type="button" title="Grid view" aria-label="Grid view">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="14" width="7" height="7"></rect>
+                  <rect x="3" y="14" width="7" height="7"></rect>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="fs-explorer-list list-view" id="fs-list"></div>
+        <p class="empty-state" id="fs-empty" hidden>This folder is empty. Use + New File, + Folder, or Upload to add items.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Create / Edit File Modal -->
+  <div class="modal" id="fs-editor-modal" hidden>
+    <div class="modal-backdrop" id="fs-editor-bg"></div>
+    <form class="modal-dialog card fs-editor-dialog" id="fs-editor-form">
+      <div class="modal-header">
+        <div>
+          <strong class="modal-title" id="fs-editor-title">New File</strong>
+          <div class="media-size" id="fs-editor-meta">UTF-8 text editor</div>
+        </div>
+        <button class="btn secondary small" id="fs-editor-cancel" type="button">Cancel</button>
+      </div>
+      <div class="fs-editor-fields">
+        <input class="input" type="text" id="fs-editor-name" placeholder="Filename (e.g. notes.txt, config.json)" required />
+        <textarea class="input fs-editor-textarea" id="fs-editor-content" rows="14" placeholder="Write or edit file contents…"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn primary small" id="fs-editor-save" type="submit">Save File</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Admin New Folder Modal -->
+  <div class="modal" id="fs-mkdir-modal" hidden>
+    <div class="modal-backdrop" id="fs-mkdir-bg"></div>
+    <form class="modal-dialog card dialog-box" id="fs-mkdir-form">
+      <h2 class="dialog-title">Create folder</h2>
+      <input class="input" type="text" id="fs-mkdir-input" placeholder="Folder name" required />
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="fs-mkdir-cancel" type="button">Cancel</button>
+        <button class="btn primary small" type="submit">Create</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Admin Rename Modal -->
+  <div class="modal" id="fs-rename-modal" hidden>
+    <div class="modal-backdrop" id="fs-rename-bg"></div>
+    <form class="modal-dialog card dialog-box" id="fs-rename-form">
+      <h2 class="dialog-title">Rename item</h2>
+      <input class="input" type="text" id="fs-rename-input" placeholder="New name" required />
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="fs-rename-cancel" type="button">Cancel</button>
+        <button class="btn primary small" type="submit">Rename</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div class="modal" id="fs-delete-modal" hidden>
+    <div class="modal-backdrop" id="fs-delete-bg"></div>
+    <div class="modal-dialog card dialog-box">
+      <h2 class="dialog-title" id="fs-delete-title">Delete item?</h2>
+      <p class="dialog-desc" id="fs-delete-desc"></p>
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="fs-delete-cancel" type="button">Cancel</button>
+        <button class="btn danger-solid small" id="fs-delete-confirm" type="button">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/config.js"></script>
+  <script src="/api.js"></script>
+  <script src="/admin-root.js"></script>
+</body>
+</html>

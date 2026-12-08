@@ -28,56 +28,60 @@
           <span class="dot" id="status-dot"></span>
           <span id="status-text">Checking</span>
         </span>
-        <a class="btn secondary small" href="/admin-login.html">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-            <circle cx="12" cy="11" r="2" fill="currentColor"></circle>
-          </svg>
-          Admin
-        </a>
-        <a class="btn primary small" href="/vault.html">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-          </svg>
-          User Vault
-        </a>
+        <a class="btn secondary small" href="/admin-login.html">Admin</a>
+        <a class="btn primary small" href="/vault.html">User Vault</a>
       </div>
     </header>
   </div>
 
-  <main class="container home-minimal" id="main-content">
-    <section class="card home-header-card">
-      <div class="home-header-row">
-        <div>
-          <h1 class="home-title">Mobile Server</h1>
-          <p class="home-sub">Simple, private storage for movies, photos, audio, and files.</p>
+  <main class="container home-pleasant" id="main-content">
+    <section class="card home-welcome-card">
+      <div class="home-hero">
+        <div class="home-emblem" aria-hidden="true">
+          <svg width="40" height="40" viewBox="0 0 48 48" fill="none">
+            <rect x="13" y="5" width="22" height="38" rx="5.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2.2"></rect>
+            <rect x="17" y="10" width="14" height="22" rx="2.2" fill="currentColor" fill-opacity="0.22"></rect>
+            <path d="M21 21.5l2.5 2.5 4.5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <circle cx="24" cy="37" r="1.6" fill="currentColor"></circle>
+          </svg>
         </div>
-        <div class="actions">
-          <a class="btn primary" href="/vault.html">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-            </svg>
-            User Vault
-          </a>
-          <a class="btn secondary" href="/admin-login.html">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-              <path d="M9.5 11.5l1.8 1.8 3.5-3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
-            </svg>
-            Admin Console
-          </a>
-          <a class="btn secondary" id="status-json-link" href="/api/status" target="_blank" rel="noopener">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <polyline points="3 12 7 12 10 5 14 19 17 12 21 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>
-            </svg>
-            Status JSON
-          </a>
-        </div>
+        <h1 class="home-hero-title">Your Personal Pocket Cloud</h1>
+        <p class="home-hero-sub">Stream movies, browse photos, and keep files close—served gently from your phone.</p>
       </div>
 
-      <div class="backend-bar">
+      <div class="portal-grid">
+        <a class="portal-card portal-user" href="/vault.html">
+          <div class="portal-icon user" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
+              <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+              <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
+            </svg>
+          </div>
+          <div class="portal-copy">
+            <strong>User Vault</strong>
+            <span>Watch movies, view photos, listen to audio &amp; upload new files.</span>
+          </div>
+          <span class="portal-arrow" aria-hidden="true">Open →</span>
+        </a>
+
+        <a class="portal-card portal-admin" href="/admin-login.html">
+          <div class="portal-icon admin" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
+              <path d="M24 6l14 6v10c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+              <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </div>
+          <div class="portal-copy">
+            <strong>Admin Console</strong>
+            <span>Inspect server status, manage accounts &amp; edit mobile root data.</span>
+          </div>
+          <span class="portal-arrow" aria-hidden="true">Sign in →</span>
+        </a>
+      </div>
+
+      <div class="backend-bar home-connect-bar">
         <form class="backend-form" id="backend-form">
-          <label class="backend-label" for="backend-url-input">Mobile Backend URL</label>
+          <label class="backend-label" for="backend-url-input">Mobile Server Address</label>
           <div class="backend-input-row">
             <input
               class="input"
@@ -99,86 +103,6 @@
         </form>
         <p class="backend-hint" id="backend-hint" aria-live="polite">Checking connection…</p>
       </div>
-
-      <div class="telemetry-rows home-metrics" aria-label="Server telemetry">
-        <div class="telemetry-cell">
-          <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
-            <span class="label">Status</span>
-          </div>
-          <strong class="value" id="metric-status">—</strong>
-        </div>
-        <div class="telemetry-cell">
-          <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><polyline points="12 7 12 12 15.5 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
-            <span class="label">Uptime</span>
-          </div>
-          <strong class="value" id="metric-uptime">—</strong>
-        </div>
-        <div class="telemetry-cell">
-          <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><line x1="7" y1="14" x2="13" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line><circle cx="17" cy="14" r="1" fill="currentColor"></circle></svg>
-            <span class="label">Free Storage</span>
-          </div>
-          <strong class="value" id="metric-storage">—</strong>
-        </div>
-        <div class="telemetry-cell">
-          <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
-            <span class="label">Arch</span>
-          </div>
-          <strong class="value" id="metric-arch">—</strong>
-        </div>
-        <div class="telemetry-cell">
-          <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><rect x="4" y="13" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect></svg>
-            <span class="label">Host</span>
-          </div>
-          <strong class="value" id="metric-host">—</strong>
-        </div>
-        <div class="telemetry-cell">
-          <div class="telemetry-head-row">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M8.5 16a5 5 0 0 1 7 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><circle cx="12" cy="19" r="1.2" fill="currentColor"></circle></svg>
-            <span class="label">Port</span>
-          </div>
-          <strong class="value" id="metric-port">8080</strong>
-        </div>
-      </div>
-
-      <div class="quick-steps" aria-label="Quick start guide">
-        <div class="quick-step">
-          <span class="quick-step-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="7" y="2" width="10" height="20" rx="2.5" stroke="currentColor" stroke-width="1.8"></rect><circle cx="12" cy="18" r="1" fill="currentColor"></circle></svg>
-          </span>
-          <div>
-            <strong>1. Start on Mobile</strong>
-            Run <code>./start.sh</code> in Termux to launch the server &amp; tunnel.
-          </div>
-        </div>
-        <div class="quick-step">
-          <span class="quick-step-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.14-1.14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
-          </span>
-          <div>
-            <strong>2. Connect URL</strong>
-            Paste the tunnel link above or open the printed link.
-          </div>
-        </div>
-        <div class="quick-step">
-          <span class="quick-step-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path></svg>
-          </span>
-          <div>
-            <strong>3. Browse &amp; Upload</strong>
-            Use <em>User Vault</em> for media or <em>Admin Console</em> for users.
-          </div>
-        </div>
-      </div>
-
-      <div class="home-meta-foot">
-        <code id="metric-version">build —</code>
-        <span id="last-updated">—</span>
-      </div>
     </section>
   </main>
 
@@ -189,25 +113,12 @@
     const backendInput = document.getElementById("backend-url-input");
     const backendReset = document.getElementById("backend-reset");
     const backendHint = document.getElementById("backend-hint");
-    const statusJsonLink = document.getElementById("status-json-link");
     let pollTimer = null;
-
-    function formatUptime(seconds) {
-      const d = Math.floor(seconds / 86400);
-      const h = Math.floor((seconds % 86400) / 3600);
-      const m = Math.floor((seconds % 3600) / 60);
-      const s = Math.floor(seconds % 60);
-      if (d > 0) return `${d}d ${h}h ${m}m`;
-      if (h > 0) return `${h}h ${m}m ${s}s`;
-      if (m > 0) return `${m}m ${s}s`;
-      return `${s}s`;
-    }
 
     function syncBackendUi() {
       const current = PocketAPI.getBackendUrl();
       backendInput.value = current;
       backendReset.hidden = !PocketAPI.hasCustomBackendUrl();
-      statusJsonLink.href = PocketAPI.apiUrl("/api/status");
     }
 
     function schedulePoll(ms) {
@@ -236,29 +147,16 @@
         dot.classList.add("online");
         statusText.textContent = "Online";
         backendHint.textContent = target
-          ? `Connected to mobile backend: ${target}`
-          : "Connected to local same-origin backend.";
-
-        document.getElementById("metric-status").textContent = data.status;
-        document.getElementById("metric-uptime").textContent = formatUptime(data.uptime_seconds);
-        document.getElementById("metric-storage").textContent =
-          typeof data.storage_free_gb === "number" ? `${data.storage_free_gb} GB` : "—";
-        document.getElementById("metric-arch").textContent = data.arch;
-        document.getElementById("metric-host").textContent = data.hostname;
-        document.getElementById("metric-port").textContent = data.port;
-        document.getElementById("metric-version").textContent = data.version || "dev";
-        document.getElementById("last-updated").textContent = new Date().toLocaleTimeString();
+          ? `Connected to ${target}`
+          : "Connected to your mobile server.";
         schedulePoll(10000);
       } catch {
         badge.classList.remove("online");
         dot.classList.remove("online");
         statusText.textContent = "Offline";
-        document.getElementById("metric-status").textContent = "offline";
-        if (target) {
-          backendHint.textContent = `Waiting for mobile backend (${target})… Run ./start.sh on your phone.`;
-        } else {
-          backendHint.textContent = "Frontend ready. Enter your mobile backend URL above, or start the server on your phone.";
-        }
+        backendHint.textContent = target
+          ? `Waiting for ${target} to come online…`
+          : "Enter your mobile server address above to connect.";
         schedulePoll(4000);
       }
     }
@@ -277,7 +175,7 @@
         syncBackendUi();
         refreshStatus();
       } catch (err) {
-        backendHint.textContent = err.message || "Invalid backend URL";
+        backendHint.textContent = err.message || "Invalid mobile server address";
       }
     });
 

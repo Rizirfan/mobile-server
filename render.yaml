@@ -25,5 +25,8 @@ services:
         source: /admin
         destination: /admin.html
       - type: rewrite
+        source: /admin-root
+        destination: /admin-root.html
+      - type: rewrite
         source: /admin-login
         destination: /admin-login.html
