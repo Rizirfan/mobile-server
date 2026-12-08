@@ -44,7 +44,7 @@
 
       <nav class="sidebar-nav" aria-label="Admin sections">
         <span class="nav-section-label">Infrastructure</span>
-        <a class="nav-item active" href="#overview">
+        <a class="nav-item active" href="#overview" data-page="overview">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.7"></rect>
@@ -55,7 +55,7 @@
             <span class="nav-label">Dashboard</span>
           </span>
         </a>
-        <a class="nav-item" href="#server">
+        <a class="nav-item" href="#server" data-page="server">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="4" y="4" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7"></rect>
@@ -64,17 +64,17 @@
             <span class="nav-label">Server &amp; System</span>
           </span>
         </a>
-        <a class="nav-item" href="#storage">
+        <a class="nav-item" href="#storage" data-page="storage">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <ellipse cx="12" cy="6" rx="8" ry="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"></ellipse>
               <path d="M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6" stroke="currentColor" stroke-width="1.7"></path>
               <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" stroke="currentColor" stroke-width="1.7"></path>
             </svg>
-            <span class="nav-label">Storage Volumes</span>
+            <span class="nav-label">Storage</span>
           </span>
         </a>
-        <a class="nav-item" href="#data">
+        <a class="nav-item" href="#data" data-page="data">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path>
@@ -82,7 +82,7 @@
             <span class="nav-label">Data &amp; Automation</span>
           </span>
         </a>
-        <a class="nav-item" href="#address">
+        <a class="nav-item" href="#address" data-page="address">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"></circle>
@@ -91,14 +91,14 @@
             <span class="nav-label">Server Address</span>
           </span>
         </a>
-        <a class="nav-item" href="#accounts">
+        <a class="nav-item" href="#accounts" data-page="accounts">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <circle cx="9" cy="8" r="3.4" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"></circle>
               <path d="M3.5 19a5.5 5.5 0 0 1 11 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
               <path d="M16 5.2a3.4 3.4 0 0 1 0 5.6M17.5 19a5.5 5.5 0 0 0-1.6-3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
             </svg>
-            <span class="nav-label">Registered Accounts</span>
+            <span class="nav-label">Accounts</span>
           </span>
         </a>
 
@@ -153,7 +153,7 @@
           <div class="topbar-crumbs">
             <span>Admin Console</span>
             <span class="sep" aria-hidden="true">/</span>
-            <strong>Dashboard</strong>
+            <strong id="admin-crumb">Dashboard</strong>
           </div>
         </div>
 
@@ -175,193 +175,172 @@
       </header>
 
       <main class="vault-content app-content" id="main-content">
-        <div class="page-head" id="overview">
-          <div>
-            <h1 class="page-title">Infrastructure overview</h1>
-            <p class="page-sub" id="admin-live-sub">Live telemetry, storage, and accounts from your phone backend.</p>
+
+        <!-- Dashboard -->
+        <section class="admin-page" id="overview" data-page="overview">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Dashboard</h1>
+            </div>
+            <div class="admin-head-badges">
+              <span class="badge online" id="adm-live-badge">Live · 5s</span>
+              <span class="badge" id="adm-updated-at">Updated —</span>
+              <span class="badge" id="admin-reg-badge">Registration: —</span>
+              <a class="btn secondary small" id="adm-status-json" href="/api/status" target="_blank" rel="noopener noreferrer">Status JSON</a>
+            </div>
           </div>
-          <div class="admin-head-badges">
-            <span class="badge online" id="adm-live-badge">Live · 5s</span>
-            <span class="badge" id="adm-updated-at">Updated —</span>
-            <span class="badge" id="admin-reg-badge">Registration: —</span>
-            <a class="btn secondary small" id="adm-status-json" href="/api/status" target="_blank" rel="noopener noreferrer">Status JSON</a>
+
+          <section class="kpi-grid" aria-label="Server metrics">
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Server status</span>
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
+                </span>
+              </div>
+              <strong class="kpi-value" id="adm-status">—</strong>
+              <span class="kpi-sub">Phone backend</span>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Uptime</span>
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><polyline points="12 7 12 12 15.5 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+                </span>
+              </div>
+              <strong class="kpi-value" id="adm-uptime">—</strong>
+              <span class="kpi-sub">Since restart</span>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Free storage</span>
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><line x1="7" y1="14" x2="13" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line></svg>
+                </span>
+              </div>
+              <strong class="kpi-value" id="adm-storage">—</strong>
+              <span class="kpi-sub" id="adm-storage-kpi-sub">On phone storage</span>
+              <div class="kpi-bar"><span id="adm-kpi-storage-bar" style="width: 0%"></span></div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Accounts</span>
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+                </span>
+              </div>
+              <strong class="kpi-value" id="adm-users-total">—</strong>
+              <span class="kpi-sub" id="adm-users-admins">—</span>
+              <div class="kpi-bar"><span id="adm-kpi-accounts-bar" style="width: 0%"></span></div>
+            </article>
+          </section>
+
+          <div class="admin-overview-grid">
+            <a class="admin-overview-card" href="#server" data-page="server">
+              <span class="admin-overview-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7"></rect><rect x="4" y="13" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7"></rect></svg>
+              </span>
+              <span class="admin-overview-body">
+                <strong>Server &amp; system</strong>
+                <span>Runtime, host, port, and build</span>
+              </span>
+              <svg class="admin-overview-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </a>
+
+            <a class="admin-overview-card" href="#storage" data-page="storage">
+              <span class="admin-overview-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="8" ry="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"></ellipse><path d="M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6" stroke="currentColor" stroke-width="1.7"></path><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" stroke="currentColor" stroke-width="1.7"></path></svg>
+              </span>
+              <span class="admin-overview-body">
+                <strong>Storage</strong>
+                <span>Capacity, usage, and media root</span>
+              </span>
+              <svg class="admin-overview-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </a>
+
+            <a class="admin-overview-card" href="#data" data-page="data">
+              <span class="admin-overview-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></svg>
+              </span>
+              <span class="admin-overview-body">
+                <strong>Data &amp; automation</strong>
+                <span>Vault files, index, and tunnel sync</span>
+              </span>
+              <svg class="admin-overview-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </a>
+
+            <a class="admin-overview-card" href="#address" data-page="address">
+              <span class="admin-overview-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"></circle><path d="M3 12h18M12 3c2.5 2.6 3.8 5.8 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.8-3.8-9S9.5 5.6 12 3z" stroke="currentColor" stroke-width="1.7"></path></svg>
+              </span>
+              <span class="admin-overview-body">
+                <strong>Server address</strong>
+                <span>Publish and share the phone URL</span>
+              </span>
+              <svg class="admin-overview-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </a>
+
+            <a class="admin-overview-card" href="#accounts" data-page="accounts">
+              <span class="admin-overview-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3.4" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.7"></circle><path d="M3.5 19a5.5 5.5 0 0 1 11 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path><path d="M16 5.2a3.4 3.4 0 0 1 0 5.6M17.5 19a5.5 5.5 0 0 0-1.6-3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></svg>
+              </span>
+              <span class="admin-overview-body">
+                <strong>Accounts</strong>
+                <span>Roles, access, and account management</span>
+              </span>
+              <svg class="admin-overview-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </a>
           </div>
-        </div>
-
-        <section class="kpi-grid" aria-label="Server metrics">
-          <article class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Server status</span>
-              <span class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
-              </span>
-            </div>
-            <strong class="kpi-value" id="adm-status">—</strong>
-            <span class="kpi-sub">Phone backend</span>
-          </article>
-
-          <article class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Uptime</span>
-              <span class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><polyline points="12 7 12 12 15.5 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
-              </span>
-            </div>
-            <strong class="kpi-value" id="adm-uptime">—</strong>
-            <span class="kpi-sub">Since last restart</span>
-          </article>
-
-          <article class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Free storage</span>
-              <span class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><line x1="7" y1="14" x2="13" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line></svg>
-              </span>
-            </div>
-            <strong class="kpi-value" id="adm-storage">—</strong>
-            <span class="kpi-sub" id="adm-storage-kpi-sub">On phone storage</span>
-            <div class="kpi-bar"><span id="adm-kpi-storage-bar" style="width: 0%"></span></div>
-          </article>
-
-          <article class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">Accounts</span>
-              <span class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
-              </span>
-            </div>
-            <strong class="kpi-value" id="adm-users-total">—</strong>
-            <span class="kpi-sub" id="adm-users-admins">—</span>
-            <div class="kpi-bar"><span id="adm-kpi-accounts-bar" style="width: 0%"></span></div>
-          </article>
         </section>
 
-        <div class="admin-dashboard-grid">
-          <div class="admin-col">
-            <section class="card admin-section" id="server">
-              <div class="admin-section-head">
-                <div>
-                  <h2 class="section-title">Server &amp; system</h2>
-                  <p class="home-sub">Runtime details reported by the phone backend.</p>
-                </div>
-              </div>
-              <div class="detail-grid">
-                <div class="detail-item">
-                  <span class="detail-label">Architecture</span>
-                  <strong class="detail-value" id="adm-arch">—</strong>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">Host</span>
-                  <strong class="detail-value" id="adm-host">—</strong>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">Port</span>
-                  <strong class="detail-value" id="adm-port">—</strong>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">Build / FFmpeg</span>
-                  <strong class="detail-value" id="adm-version">—</strong>
-                </div>
-              </div>
-            </section>
-
-            <section class="card admin-section" id="data">
-              <div class="admin-section-head">
-                <div>
-                  <h2 class="section-title">Data &amp; automation</h2>
-                  <p class="home-sub">Vault data, background indexing, users and automatic tunnel sync.</p>
-                </div>
-                <span class="badge" id="adm-auto-badge">Automation: —</span>
-              </div>
-
-              <div class="metric-grid" aria-label="Data and automation summary">
-                <div class="telemetry-cell">
-                  <div class="telemetry-head-row">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path></svg>
-                    <span class="label">Vault Files</span>
-                  </div>
-                  <strong class="value" id="adm-vault-files">—</strong>
-                </div>
-                <div class="telemetry-cell">
-                  <div class="telemetry-head-row">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><polygon points="10 9 16 12 10 15 10 9" fill="currentColor"></polygon></svg>
-                    <span class="label">Media Breakdown</span>
-                  </div>
-                  <strong class="value" id="adm-vault-breakdown">—</strong>
-                </div>
-                <div class="telemetry-cell">
-                  <div class="telemetry-head-row">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line></svg>
-                    <span class="label">Background Index</span>
-                  </div>
-                  <strong class="value" id="adm-vector-total">—</strong>
-                </div>
-                <div class="telemetry-cell">
-                  <div class="telemetry-head-row">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M14 10a5 5 0 0 0-7.07 0L4.1 12.83a5 5 0 1 0 7.07 7.07L13 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
-                    <span class="label">Active Tunnel</span>
-                  </div>
-                  <strong class="value" id="adm-tunnel-url">—</strong>
-                </div>
-                <div class="telemetry-cell">
-                  <div class="telemetry-head-row">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
-                    <span class="label">Auto-Sync</span>
-                  </div>
-                  <strong class="value" id="adm-auto-state">—</strong>
-                </div>
-              </div>
-            </section>
-
-            <section class="card admin-section" id="address">
-              <div class="admin-section-head">
-                <div>
-                  <h2 class="section-title">Mobile server address</h2>
-                  <p class="home-sub" id="adm-discovery-hint">Publish the current phone URL so users auto-connect, or copy a direct connection link.</p>
-                </div>
-                <span class="badge" id="adm-discovery-badge">Auto-sync: —</span>
-              </div>
-
-              <form class="backend-form" id="adm-server-form">
-                <label class="backend-label" for="adm-server-url-input">Server address or code</label>
-                <div class="backend-input-row">
-                  <input
-                    class="input"
-                    type="text"
-                    id="adm-server-url-input"
-                    placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
-                    autocomplete="url"
-                    spellcheck="false"
-                  />
-                  <button class="btn secondary small" type="submit">Use in This Browser</button>
-                  <button class="btn primary small" id="adm-publish-btn" type="button">Publish to Users</button>
-                  <button class="btn secondary small" id="adm-copy-link-btn" type="button">Copy User Link</button>
-                  <button class="btn secondary small" id="adm-copy-address-btn" type="button">Copy Address</button>
-                </div>
-                <p class="home-sub publish-result" id="adm-publish-result" aria-live="polite" hidden></p>
-              </form>
-            </section>
+        <!-- Server & System -->
+        <section class="admin-page" id="server" data-page="server" hidden>
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Server &amp; system</h1>
+            </div>
           </div>
-
-          <div class="admin-col admin-col-rail">
-            <section class="card admin-section" id="storage">
-              <div class="rail-head">
-                <h2 class="rail-title">Phone storage</h2>
-                <span class="badge" id="adm-storage-badge">—</span>
+          <section class="card admin-section">
+            <div class="detail-grid cols-4">
+              <div class="detail-item">
+                <span class="detail-label">Architecture</span>
+                <strong class="detail-value" id="adm-arch">—</strong>
               </div>
+              <div class="detail-item">
+                <span class="detail-label">Host</span>
+                <strong class="detail-value" id="adm-host">—</strong>
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Port</span>
+                <strong class="detail-value" id="adm-port">—</strong>
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Build / FFmpeg</span>
+                <strong class="detail-value" id="adm-version">—</strong>
+              </div>
+            </div>
+          </section>
+        </section>
 
+        <!-- Storage -->
+        <section class="admin-page" id="storage" data-page="storage" hidden>
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Storage volumes</h1>
+            </div>
+          </div>
+          <section class="card admin-section">
+            <div class="storage-layout">
               <div class="storage-ring" id="adm-storage-ring" role="img" aria-label="Storage usage">
                 <span class="storage-ring-label">
                   <span class="storage-ring-pct" id="adm-storage-ring-pct">0%</span>
                   <span class="storage-ring-caption">used</span>
                 </span>
               </div>
-
-              <div class="storage-card">
-                <div class="storage-card-head">
-                  <span>Used</span>
-                  <span id="adm-storage-pct">0%</span>
-                </div>
+              <div class="storage-detail-panel">
                 <div class="progress-track">
                   <div class="progress-bar" id="adm-storage-bar"></div>
                 </div>
@@ -369,56 +348,132 @@
                   <span id="adm-storage-detail">—</span>
                 </div>
                 <span class="storage-path" id="adm-media-root">—</span>
-              </div>
-
-              <div class="legend">
-                <div class="legend-row">
-                  <span class="legend-label"><span class="legend-dot" style="background: #2563eb"></span>Used</span>
-                  <span class="legend-value" id="adm-legend-used">—</span>
+                <div class="legend">
+                  <div class="legend-row">
+                    <span class="legend-label"><span class="legend-dot" style="background: #2563eb"></span>Used</span>
+                    <span class="legend-value" id="adm-legend-used">—</span>
+                  </div>
+                  <div class="legend-row">
+                    <span class="legend-label"><span class="legend-dot" style="background: #e2e8f0"></span>Free</span>
+                    <span class="legend-value" id="adm-legend-free">—</span>
+                  </div>
+                  <div class="legend-row">
+                    <span class="legend-label"><span class="legend-dot" style="background: #f59e0b"></span>Vault files</span>
+                    <span class="legend-value" id="adm-legend-files">—</span>
+                  </div>
                 </div>
-                <div class="legend-row">
-                  <span class="legend-label"><span class="legend-dot" style="background: #e2e8f0"></span>Free</span>
-                  <span class="legend-value" id="adm-legend-free">—</span>
-                </div>
-                <div class="legend-row">
-                  <span class="legend-label"><span class="legend-dot" style="background: #f59e0b"></span>Vault files</span>
-                  <span class="legend-value" id="adm-legend-files">—</span>
-                </div>
               </div>
-            </section>
+            </div>
+          </section>
+        </section>
 
-            <section class="card admin-section accounts-card" id="accounts">
-              <div class="rail-head">
-                <h2 class="rail-title">Registered accounts</h2>
-                <span class="badge" id="users-count-badge">0 users</span>
-              </div>
-
-              <div class="search-field">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7"></circle>
-                  <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
-                </svg>
-                <input class="input" type="search" id="account-search" placeholder="Search accounts…" aria-label="Search accounts" />
-              </div>
-
-              <div class="admin-user-list" id="admin-user-list"></div>
-              <p class="empty-state" id="admin-users-empty" hidden>No registered user accounts yet.</p>
-              <p class="home-sub" id="users-summary" style="margin-top: 12px">Managing accounts stored in SQLite user database.</p>
-            </section>
-
-            <section class="card admin-section">
-              <div class="rail-head">
-                <h2 class="rail-title">Quick actions</h2>
-              </div>
-              <div class="account-actions">
-                <a class="btn secondary small" href="/admin-root.html">Root files</a>
-                <a class="btn secondary small" href="/vault.html">User vault</a>
-                <a class="btn secondary small" href="/">Public home</a>
-                <a class="btn secondary small" href="/api/status" target="_blank" rel="noopener noreferrer">Status JSON</a>
-              </div>
-            </section>
+        <!-- Data & Automation -->
+        <section class="admin-page" id="data" data-page="data" hidden>
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Data &amp; automation</h1>
+            </div>
+            <div class="admin-head-badges">
+              <span class="badge" id="adm-auto-badge">Automation: —</span>
+            </div>
           </div>
-        </div>
+          <section class="card admin-section">
+            <div class="metric-grid cols-3" aria-label="Data and automation summary">
+              <div class="telemetry-cell">
+                <div class="telemetry-head-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path></svg>
+                  <span class="label">Vault Files</span>
+                </div>
+                <strong class="value" id="adm-vault-files">—</strong>
+              </div>
+              <div class="telemetry-cell">
+                <div class="telemetry-head-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><polygon points="10 9 16 12 10 15 10 9" fill="currentColor"></polygon></svg>
+                  <span class="label">Media Breakdown</span>
+                </div>
+                <strong class="value" id="adm-vault-breakdown">—</strong>
+              </div>
+              <div class="telemetry-cell">
+                <div class="telemetry-head-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line></svg>
+                  <span class="label">Background Index</span>
+                </div>
+                <strong class="value" id="adm-vector-total">—</strong>
+              </div>
+              <div class="telemetry-cell">
+                <div class="telemetry-head-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M14 10a5 5 0 0 0-7.07 0L4.1 12.83a5 5 0 1 0 7.07 7.07L13 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+                  <span class="label">Active Tunnel</span>
+                </div>
+                <strong class="value" id="adm-tunnel-url">—</strong>
+              </div>
+              <div class="telemetry-cell">
+                <div class="telemetry-head-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+                  <span class="label">Auto-Sync</span>
+                </div>
+                <strong class="value" id="adm-auto-state">—</strong>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <!-- Server Address -->
+        <section class="admin-page" id="address" data-page="address" hidden>
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Server address</h1>
+            </div>
+            <div class="admin-head-badges">
+              <span class="badge" id="adm-discovery-badge">Auto-sync: —</span>
+            </div>
+          </div>
+          <section class="card admin-section">
+            <form class="backend-form" id="adm-server-form">
+              <label class="backend-label" for="adm-server-url-input">Server address or code</label>
+              <div class="backend-input-row">
+                <input
+                  class="input"
+                  type="text"
+                  id="adm-server-url-input"
+                  placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
+                  autocomplete="url"
+                  spellcheck="false"
+                />
+                <button class="btn secondary small" type="submit">Use in This Browser</button>
+                <button class="btn primary small" id="adm-publish-btn" type="button">Publish to Users</button>
+                <button class="btn secondary small" id="adm-copy-link-btn" type="button">Copy User Link</button>
+                <button class="btn secondary small" id="adm-copy-address-btn" type="button">Copy Address</button>
+              </div>
+              <p class="home-sub publish-result" id="adm-publish-result" aria-live="polite" hidden></p>
+              <p class="home-sub admin-hint" id="adm-discovery-hint">Publish the current phone URL so users auto-connect.</p>
+            </form>
+          </section>
+        </section>
+
+        <!-- Accounts -->
+        <section class="admin-page" id="accounts" data-page="accounts" hidden>
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Registered accounts</h1>
+            </div>
+            <div class="admin-head-badges">
+              <span class="badge" id="users-count-badge">0 users</span>
+            </div>
+          </div>
+          <section class="card admin-section accounts-card">
+            <div class="search-field">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+              </svg>
+              <input class="input" type="search" id="account-search" placeholder="Search accounts…" aria-label="Search accounts" />
+            </div>
+            <div class="admin-user-list" id="admin-user-list"></div>
+            <p class="empty-state" id="admin-users-empty" hidden>No registered user accounts yet.</p>
+          </section>
+        </section>
+
       </main>
     </div>
   </div>

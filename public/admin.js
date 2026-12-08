@@ -1,6 +1,7 @@
 const els = {
   badge: document.getElementById("admin-badge"),
   subtitle: document.getElementById("admin-subtitle"),
+  crumb: document.getElementById("admin-crumb"),
   liveBadge: document.getElementById("adm-live-badge"),
   updatedAt: document.getElementById("adm-updated-at"),
   regBadge: document.getElementById("admin-reg-badge"),
@@ -69,6 +70,34 @@ let monitorInFlight = false;
 let lastPublishLink = "";
 let lastPublishGistId = "";
 let lastFrontendBase = "";
+
+const PAGE_TITLES = {
+  overview: "Dashboard",
+  server: "Server & system",
+  storage: "Storage volumes",
+  data: "Data & automation",
+  address: "Server address",
+  accounts: "Registered accounts",
+};
+
+function setPage(page, { updateHash = true, scroll = true } = {}) {
+  const next = PAGE_TITLES[page] ? page : "overview";
+  document.querySelectorAll(".admin-page").forEach((section) => {
+    section.hidden = section.dataset.page !== next;
+  });
+  document.querySelectorAll(".nav-item[data-page]").forEach((item) => {
+    item.classList.toggle("active", item.dataset.page === next);
+  });
+  if (els.crumb) els.crumb.textContent = PAGE_TITLES[next];
+  if (updateHash && location.hash !== `#${next}`) {
+    history.replaceState(null, "", `#${next}`);
+  }
+  if (scroll) window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function currentPageFromHash() {
+  return location.hash.replace(/^#/, "").trim() || "overview";
+}
 
 function openSidebar() {
   if (!els.sidebar) return;
@@ -275,7 +304,7 @@ async function loadAdminOverview({ silent = false } = {}) {
     const usedPct = stg.total_bytes
       ? Math.min(100, Math.round((stg.used_bytes / stg.total_bytes) * 100))
       : 0;
-    els.storagePct.textContent = `${usedPct}% used`;
+    if (els.storagePct) els.storagePct.textContent = `${usedPct}% used`;
     els.storageBar.style.width = `${usedPct}%`;
     els.storageDetail.textContent = `${formatBytes(stg.free_bytes || 0)} free / ${formatBytes(stg.total_bytes || 0)}`;
     els.mediaRoot.textContent = stg.media_root || "—";
@@ -414,13 +443,20 @@ els.refreshBtn.addEventListener("click", () => loadAdminOverview());
 if (els.menuBtn) els.menuBtn.addEventListener("click", openSidebar);
 if (els.sidebarClose) els.sidebarClose.addEventListener("click", closeSidebar);
 if (els.sidebarBackdrop) els.sidebarBackdrop.addEventListener("click", closeSidebar);
-if (els.sidebar) {
-  els.sidebar.querySelectorAll('a[href^="#"]').forEach((link) => {
-    link.addEventListener("click", () => {
-      if (window.matchMedia("(max-width: 920px)").matches) closeSidebar();
-    });
+document.querySelectorAll("a[data-page]").forEach((link) => {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    setPage(link.dataset.page);
+    if (window.matchMedia("(max-width: 920px)").matches) closeSidebar();
   });
-}
+});
+
+window.addEventListener("hashchange", () => {
+  setPage(currentPageFromHash(), { updateHash: false });
+});
+
+setPage(currentPageFromHash(), { updateHash: false, scroll: false });
+
 if (els.accountSearch) {
   els.accountSearch.addEventListener("input", applyAccountFilter);
 }
