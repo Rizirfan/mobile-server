@@ -58,41 +58,67 @@ def current_branch(default: str = "main") -> str:
     return default
 
 
+_GIT_LOCK = threading.RLock()
+
+
 def check_and_pull(remote: str, branch: str) -> tuple[bool, bool]:
     """Return (updated, supervisor_changed)."""
-    fetch = run_git("fetch", remote, branch, "--quiet", timeout=20)
-    if fetch.returncode != 0:
-        err = fetch.stderr.strip() or "network error"
-        print(f"[AutoUpdate] git fetch skipped: {err}", flush=True)
-        return False, False
+    with _GIT_LOCK:
+        fetch = run_git("fetch", remote, branch, "--quiet", timeout=20)
+        if fetch.returncode != 0:
+            err = fetch.stderr.strip() or "network error"
+            print(f"[AutoUpdate] git fetch skipped: {err}", flush=True)
+            return False, False
 
-    local = run_git("rev-parse", "HEAD", timeout=5)
-    upstream = run_git("rev-parse", f"{remote}/{branch}", timeout=5)
-    if local.returncode != 0 or upstream.returncode != 0:
-        return False, False
+        local = run_git("rev-parse", "HEAD", timeout=5)
+        upstream = run_git("rev-parse", f"{remote}/{branch}", timeout=5)
+        if local.returncode != 0 or upstream.returncode != 0:
+            return False, False
 
-    local_sha = local.stdout.strip()
-    upstream_sha = upstream.stdout.strip()
-    if local_sha == upstream_sha:
-        return False, False
+        local_sha = local.stdout.strip()
+        upstream_sha = upstream.stdout.strip()
+        if local_sha == upstream_sha:
+            return False, False
 
-    diff = run_git("diff", "--name-only", local_sha, upstream_sha, timeout=5)
-    changed_files = set(diff.stdout.splitlines()) if diff.returncode == 0 else set()
+        # If local is strictly ahead (for instance an unpushed commit), do not treat upstream as newer.
+        behind = run_git("rev-list", "--count", f"HEAD..{remote}/{branch}", timeout=5)
+        if behind.returncode == 0 and behind.stdout.strip() == "0":
+            return False, False
 
-    print(
-        f"[AutoUpdate] Update found ({local_sha[:7]} -> {upstream_sha[:7]}), pulling...",
-        flush=True,
-    )
-    pull = run_git("pull", "--ff-only", remote, branch, timeout=20)
-    if pull.returncode != 0:
+        diff = run_git("diff", "--name-only", local_sha, upstream_sha, timeout=5)
+        changed_files = set(diff.stdout.splitlines()) if diff.returncode == 0 else set()
+
         print(
-            f"[AutoUpdate] git pull --ff-only failed (keeping running server): {pull.stderr.strip()}",
+            f"[AutoUpdate] Update found ({local_sha[:7]} -> {upstream_sha[:7]}), pulling...",
             flush=True,
         )
-        return False, False
+        pull = run_git("pull", "--ff-only", remote, branch, timeout=20)
+        if pull.returncode != 0:
+            # If local diverged only from auto-saved public/config.js, drop that unpushed commit cleanly and fast-forward.
+            mb_res = run_git("merge-base", "HEAD", f"{remote}/{branch}", timeout=5)
+            merge_base = mb_res.stdout.strip() if mb_res.returncode == 0 else ""
+            if merge_base:
+                ahead_files_res = run_git("diff", "--name-only", merge_base, "HEAD", timeout=5)
+                ahead_files = (
+                    {f.strip() for f in ahead_files_res.stdout.splitlines() if f.strip()}
+                    if ahead_files_res.returncode == 0
+                    else set()
+                )
+                if ahead_files and ahead_files <= {"public/config.js"}:
+                    run_git("reset", "--soft", merge_base, timeout=10)
+                    run_git("checkout", "HEAD", "--", "public/config.js", timeout=10)
+                    retry_pull = run_git("pull", "--ff-only", remote, branch, timeout=20)
+                    if retry_pull.returncode == 0:
+                        print("[AutoUpdate] Synced past auto-config commit cleanly.", flush=True)
+                        return True, ("supervisor.py" in changed_files)
+            print(
+                f"[AutoUpdate] git pull --ff-only failed (keeping running server): {pull.stderr.strip()}",
+                flush=True,
+            )
+            return False, False
 
-    print("[AutoUpdate] Pull succeeded.", flush=True)
-    return True, ("supervisor.py" in changed_files)
+        print("[AutoUpdate] Pull succeeded.", flush=True)
+        return True, ("supervisor.py" in changed_files)
 
 
 def stop_process(proc: subprocess.Popen | None) -> None:
@@ -203,9 +229,9 @@ def auto_push_config(
 ) -> tuple[bool, str]:
     """Save active tunnel URL to public/config.js and auto-push to Git if enabled."""
     gist_id = os.environ.get("DISCOVERY_GIST_ID", "").strip()
-    changed = write_config_js(url, gist_id=gist_id, config_path=config_path)
 
     if not _env_flag("AUTO_PUSH_CONFIG", default=True):
+        changed = write_config_js(url, gist_id=gist_id, config_path=config_path)
         return changed, "disabled"
 
     target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
@@ -216,31 +242,47 @@ def auto_push_config(
     except ValueError:
         rel_config = "public/config.js"
 
-    add_res = run_git("add", rel_config)
-    if add_res.returncode != 0:
-        return False, add_res.stderr.strip() or "git add failed"
+    with _GIT_LOCK:
+        # Stay fast-forward aligned with remote before committing public/config.js.
+        fetch_res = run_git("fetch", target_remote, target_branch, "--quiet", timeout=20)
+        if fetch_res.returncode == 0:
+            run_git("merge", "--ff-only", f"{target_remote}/{target_branch}", timeout=15)
 
-    diff_res = run_git("diff", "--cached", "--quiet", "--", rel_config)
-    if diff_res.returncode == 0:
-        return False, "unchanged"
+        write_config_js(url, gist_id=gist_id, config_path=config_path)
 
-    commit_res = run_git(
-        "-c",
-        "user.name=PocketNode Auto",
-        "-c",
-        "user.email=pocketnode@local",
-        "commit",
-        "-m",
-        "[auto] update mobile backend tunnel url",
-        "--",
-        rel_config,
-    )
-    if commit_res.returncode != 0:
-        return False, commit_res.stderr.strip() or commit_res.stdout.strip() or "git commit failed"
+        head_res = run_git("rev-parse", "HEAD", timeout=5)
+        pre_commit_sha = head_res.stdout.strip() if head_res.returncode == 0 else ""
 
-    push_res = run_git("push", target_remote, target_branch, timeout=30)
-    if push_res.returncode != 0:
-        return False, push_res.stderr.strip() or push_res.stdout.strip() or "git push failed"
+        add_res = run_git("add", rel_config)
+        if add_res.returncode != 0:
+            return False, add_res.stderr.strip() or "git add failed"
+
+        diff_res = run_git("diff", "--cached", "--quiet", "--", rel_config)
+        if diff_res.returncode == 0:
+            return False, "unchanged"
+
+        commit_res = run_git(
+            "-c",
+            "user.name=PocketNode Auto",
+            "-c",
+            "user.email=pocketnode@local",
+            "commit",
+            "-m",
+            "[auto] update mobile backend tunnel url",
+            "--",
+            rel_config,
+        )
+        if commit_res.returncode != 0:
+            return False, commit_res.stderr.strip() or commit_res.stdout.strip() or "git commit failed"
+
+        push_res = run_git("push", target_remote, target_branch, timeout=30)
+        if push_res.returncode != 0:
+            # Never leave a local diverged auto-commit behind if push is not configured.
+            if pre_commit_sha:
+                run_git("reset", "--soft", pre_commit_sha, timeout=10)
+                run_git("reset", "HEAD", "--", rel_config, timeout=10)
+                run_git("checkout", "HEAD", "--", rel_config, timeout=10)
+            return False, push_res.stderr.strip() or push_res.stdout.strip() or "git push failed"
 
     return True, f"{target_remote}/{target_branch}"
 
