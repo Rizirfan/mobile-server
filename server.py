@@ -16,8 +16,11 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from urllib.parse import parse_qs, quote, unquote, urlparse
+
+from vector_db import VectorDB
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
@@ -99,6 +102,8 @@ load_dotenv(ENV_FILE)
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8080"))
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
+VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
+VECTOR_DB = VectorDB(VECTOR_DB_PATH)
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
@@ -499,6 +504,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 "capabilities": {
                     "ffmpeg": bool(shutil.which("ffmpeg")),
                 },
+                "vectors": VECTOR_DB.stats(),
             }
         )
 
@@ -557,6 +563,23 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if not self._require_auth_json():
                 return
             self._handle_list_media(query)
+            return
+
+        if route == "/api/vectors/stats":
+            if not self._require_auth_json():
+                return
+            self._send_json(VECTOR_DB.stats())
+            return
+
+        if route == "/api/vectors/list":
+            if not self._require_auth_json():
+                return
+            kind = query.get("kind", ["all"])[0]
+            try:
+                limit = int(query.get("limit", ["50"])[0])
+            except ValueError:
+                limit = 50
+            self._send_json({"items": VECTOR_DB.list_docs(kind=kind, limit=limit), "stats": VECTOR_DB.stats()})
             return
 
         if route.startswith("/media/"):
@@ -662,9 +685,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     self._send_json({"error": "Not found"}, status=404)
                     return
                 if target.is_dir():
+                    clean_rel = target.relative_to(MEDIA_ROOT).as_posix()
                     shutil.rmtree(target)
+                    VECTOR_DB.delete_prefix(f"file:{clean_rel}/")
                 else:
+                    clean_rel = target.relative_to(MEDIA_ROOT).as_posix()
                     target.unlink()
+                    VECTOR_DB.delete(f"file:{clean_rel}")
                 self._send_json({"ok": True})
             except (ValueError, PermissionError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
@@ -704,6 +731,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         out.write(chunk)
                         remaining -= len(chunk)
                 tmp_dest.replace(dest)
+                VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
             except Exception as exc:
                 if tmp_dest.exists():
                     tmp_dest.unlink(missing_ok=True)
@@ -721,6 +749,67 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             )
             return
 
+        if route == "/api/vectors/upsert":
+            if not self._require_auth_json():
+                return
+            try:
+                data = self._read_json_body(max_bytes=512 * 1024)
+                content = data.get("content", "")
+                if not content and "data" in data:
+                    content = json.dumps(data["data"], ensure_ascii=False, indent=2)
+                if not str(content).strip() and not str(data.get("title", "")).strip() and "vector" not in data:
+                    raise ValueError("Provide content, title, data, or vector")
+                item = VECTOR_DB.upsert(
+                    doc_id=data.get("id"),
+                    kind=str(data.get("kind") or "note"),
+                    title=str(data.get("title") or ""),
+                    content=str(content),
+                    metadata=data.get("metadata") if isinstance(data.get("metadata"), dict) else {},
+                    vector=data.get("vector"),
+                )
+                self._send_json({"ok": True, "item": item, "stats": VECTOR_DB.stats()}, status=201)
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/vectors/search":
+            if not self._require_auth_json():
+                return
+            try:
+                data = self._read_json_body()
+                results = VECTOR_DB.search(
+                    query=str(data.get("query") or ""),
+                    vector=data.get("vector"),
+                    kind=str(data.get("kind") or "all"),
+                    limit=int(data.get("limit") or 20),
+                    min_score=float(data.get("min_score") if data.get("min_score") is not None else 0.05),
+                )
+                self._send_json({"items": results, "stats": VECTOR_DB.stats()})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/vectors/delete":
+            if not self._require_auth_json():
+                return
+            try:
+                data = self._read_json_body()
+                doc_id = str(data.get("id") or "").strip()
+                if not doc_id:
+                    raise ValueError("id is required")
+                deleted = VECTOR_DB.delete(doc_id)
+                self._send_json({"ok": deleted, "stats": VECTOR_DB.stats()})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/vectors/reindex":
+            if not self._require_auth_json():
+                return
+            summary = VECTOR_DB.sync_vault(MEDIA_ROOT, classify_file)
+            self._send_json({"ok": True, **summary, "stats": VECTOR_DB.stats()})
+            return
+
         self._send_json({"error": "Not found"}, status=404)
 
 
@@ -734,16 +823,23 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_sigterm)
 
     MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+    threading.Thread(
+        target=VECTOR_DB.sync_vault,
+        args=(MEDIA_ROOT, classify_file),
+        daemon=True,
+    ).start()
     server = ThreadingHTTPServer((HOST, PORT), MobileServerHandler)
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
     print(f"Static root: {PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
+    print(f"Vector DB:   {VECTOR_DB_PATH}", flush=True)
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
         print("\nShutting down PocketNode.", flush=True)
     finally:
         server.server_close()
+        VECTOR_DB.close()
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ const KIND_TITLES = {
   image: "Photos",
   audio: "Audio",
   file: "Files",
+  vector: "Vector DB",
 };
 
 const state = {
@@ -22,6 +23,8 @@ const state = {
   folders: [],
   files: [],
   visibleFiles: [],
+  vectorItems: [],
+  vectorSearchTimer: null,
   previewIndex: -1,
   activeXhr: null,
   uploadCanceled: false,
@@ -77,6 +80,19 @@ const els = {
   deleteCancel: document.getElementById("delete-cancel"),
   deleteCancelBg: document.getElementById("delete-cancel-bg"),
   deleteConfirm: document.getElementById("delete-confirm"),
+  vectorBar: document.getElementById("vector-bar"),
+  vectorStatsPill: document.getElementById("vector-stats-pill"),
+  vectorReindexBtn: document.getElementById("vector-reindex-btn"),
+  vectorAddBtn: document.getElementById("vector-add-btn"),
+  vectorAddInlineBtn: document.getElementById("vector-add-inline-btn"),
+  vectorModal: document.getElementById("vector-modal"),
+  vectorForm: document.getElementById("vector-form"),
+  vectorTitleInput: document.getElementById("vector-title-input"),
+  vectorContentInput: document.getElementById("vector-content-input"),
+  vectorTagsInput: document.getElementById("vector-tags-input"),
+  vectorCancel: document.getElementById("vector-cancel"),
+  vectorCancelBg: document.getElementById("vector-cancel-bg"),
+  vectorSaveSubmit: document.getElementById("vector-save-submit"),
   toastStack: document.getElementById("toast-stack"),
 };
 
@@ -128,8 +144,24 @@ function setKind(kind) {
   document.querySelectorAll("[data-kind]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.kind === kind);
   });
+  els.vectorBar.hidden = kind !== "vector";
+  els.searchInput.placeholder =
+    kind === "vector" ? "Semantic search across files & notes…" : "Search…";
   closeSidebar();
-  loadDirectory();
+  if (kind === "vector") {
+    loadVectorView();
+  } else {
+    loadDirectory();
+  }
+}
+
+function updateVectorStats(stats) {
+  if (!stats) return;
+  const badge = document.getElementById("count-vector");
+  if (badge) badge.textContent = stats.total ?? 0;
+  if (els.vectorStatsPill) {
+    els.vectorStatsPill.textContent = `${stats.total ?? 0} vectors · ${formatBytes(stats.db_size_bytes || 0)}`;
+  }
 }
 
 function applyViewMode() {
@@ -150,7 +182,7 @@ async function loadDirectory() {
     }
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) {
-      showToast("Mobile backend not configured or unreachable", "error");
+      window.location.replace("/login.html");
       return;
     }
     const data = await res.json();
@@ -174,6 +206,7 @@ async function loadDirectory() {
       const badge = document.getElementById(`count-${key}`);
       if (badge) badge.textContent = counts[key] ?? 0;
     }
+    updateVectorStats(data.vectors);
 
     const free = formatBytes(data.storage.free_bytes);
     const total = formatBytes(data.storage.total_bytes);
@@ -554,7 +587,136 @@ els.logoutBtn.addEventListener("click", async () => {
   window.location.replace("/login.html");
 });
 
-els.refreshBtn.addEventListener("click", () => loadDirectory());
+async function loadVectorView() {
+  const q = state.search.trim();
+  try {
+    const res = q
+      ? await PocketAPI.apiFetch("/api/vectors/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: q, limit: 40, min_score: 0.03 }),
+        })
+      : await PocketAPI.apiFetch("/api/vectors/list?limit=60");
+    if (res.status === 401) {
+      PocketAPI.clearToken();
+      window.location.replace("/login.html");
+      return;
+    }
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      window.location.replace("/login.html");
+      return;
+    }
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Failed to load Vector DB", "error");
+      return;
+    }
+    updateVectorStats(data.stats);
+    state.vectorItems = data.items || [];
+    renderVectorGrid(state.vectorItems, Boolean(q));
+  } catch {
+    showToast("Connection error while querying Vector DB", "error");
+  }
+}
+
+function renderVectorGrid(items, isSearch) {
+  els.mediaGrid.innerHTML = "";
+  els.itemCount.textContent = `${items.length} ${items.length === 1 ? "vector" : "vectors"}`;
+  els.emptyState.hidden = items.length > 0;
+  els.emptyState.textContent = isSearch
+    ? "No matching vectors found"
+    : "Vector DB is empty — save a note or click Reindex Files";
+
+  for (const item of items) {
+    const card = document.createElement("article");
+    card.className = "card media-card vector-card";
+
+    const head = document.createElement("div");
+    head.className = "vector-card-head";
+    const kindBadge = document.createElement("span");
+    kindBadge.className = "badge";
+    kindBadge.textContent = item.kind;
+    head.appendChild(kindBadge);
+
+    if (typeof item.score === "number") {
+      const scoreBadge = document.createElement("span");
+      scoreBadge.className = "badge online";
+      scoreBadge.textContent = `${Math.round(item.score * 100)}% match`;
+      head.appendChild(scoreBadge);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "media-meta";
+    const title = document.createElement("strong");
+    title.className = "media-name";
+    title.textContent = item.title || item.id;
+    title.title = item.title || item.id;
+
+    const snippet = document.createElement("p");
+    snippet.className = "vector-snippet";
+    snippet.textContent = item.content || "";
+
+    const tags = Array.isArray(item.metadata?.tags) ? item.metadata.tags : [];
+    const sub = document.createElement("span");
+    sub.className = "media-size";
+    if (item.kind === "file" && item.metadata?.path) {
+      sub.textContent = `Path: ${item.metadata.path}`;
+    } else if (tags.length) {
+      sub.textContent = `Tags: ${tags.join(", ")}`;
+    } else {
+      sub.textContent = `${item.dim || 256}d vector`;
+    }
+    meta.append(title, snippet, sub);
+
+    const actions = document.createElement("div");
+    actions.className = "media-actions";
+
+    if (item.kind === "file" && item.metadata?.path) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn secondary small";
+      openBtn.textContent = "Locate";
+      openBtn.addEventListener("click", () => {
+        setDir(item.metadata.folder || "");
+        state.search = "";
+        els.searchInput.value = "";
+        setKind("all");
+      });
+      actions.appendChild(openBtn);
+    }
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn secondary small danger";
+    delBtn.textContent = "Remove";
+    delBtn.addEventListener("click", async () => {
+      const res = await PocketAPI.apiFetch("/api/vectors/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }),
+      });
+      if (res.ok) {
+        showToast("Removed from Vector DB", "success");
+        await loadVectorView();
+      } else {
+        showToast("Could not remove vector", "error");
+      }
+    });
+    actions.appendChild(delBtn);
+
+    card.append(head, meta, actions);
+    els.mediaGrid.appendChild(card);
+  }
+}
+
+els.refreshBtn.addEventListener("click", () => {
+  if (state.kind === "vector") {
+    loadVectorView();
+  } else {
+    loadDirectory();
+  }
+});
 
 els.mkdirBtn.addEventListener("click", () => {
   closeSidebar();
@@ -603,9 +765,106 @@ els.cancelUpload.addEventListener("click", () => {
   if (state.activeXhr) state.activeXhr.abort();
 });
 
+function openVectorModal() {
+  closeSidebar();
+  els.vectorTitleInput.value = "";
+  els.vectorContentInput.value = "";
+  els.vectorTagsInput.value = "";
+  els.vectorModal.hidden = false;
+  els.vectorTitleInput.focus();
+}
+
+function closeVectorModal() {
+  els.vectorModal.hidden = true;
+}
+
+els.vectorAddBtn.addEventListener("click", openVectorModal);
+els.vectorAddInlineBtn.addEventListener("click", openVectorModal);
+els.vectorCancel.addEventListener("click", closeVectorModal);
+els.vectorCancelBg.addEventListener("click", closeVectorModal);
+
+els.vectorForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = els.vectorTitleInput.value.trim();
+  const rawContent = els.vectorContentInput.value.trim();
+  if (!title || !rawContent) return;
+
+  const tags = els.vectorTagsInput.value
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  let kind = "note";
+  const metadata = tags.length ? { tags } : {};
+  if (rawContent.startsWith("{") || rawContent.startsWith("[")) {
+    try {
+      metadata.json = JSON.parse(rawContent);
+      kind = "json";
+    } catch {
+      // Keep as plain text note if not valid JSON
+    }
+  }
+
+  els.vectorSaveSubmit.disabled = true;
+  try {
+    const res = await PocketAPI.apiFetch("/api/vectors/upsert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, kind, content: rawContent, metadata }),
+    });
+    if (res.status === 401) {
+      PocketAPI.clearToken();
+      window.location.replace("/login.html");
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      closeVectorModal();
+      updateVectorStats(data.stats);
+      showToast(`Saved "${title}" to Vector DB`, "success");
+      if (state.kind === "vector") {
+        await loadVectorView();
+      }
+    } else {
+      showToast(data.error || "Could not save vector", "error");
+    }
+  } finally {
+    els.vectorSaveSubmit.disabled = false;
+  }
+});
+
+els.vectorReindexBtn.addEventListener("click", async () => {
+  els.vectorReindexBtn.disabled = true;
+  els.vectorReindexBtn.textContent = "Indexing…";
+  try {
+    const res = await PocketAPI.apiFetch("/api/vectors/reindex", { method: "POST" });
+    if (res.status === 401) {
+      PocketAPI.clearToken();
+      window.location.replace("/login.html");
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      updateVectorStats(data.stats);
+      showToast(`Indexed ${data.indexed} files (${data.scanned} scanned)`, "success");
+      await loadVectorView();
+    } else {
+      showToast(data.error || "Reindex failed", "error");
+    }
+  } finally {
+    els.vectorReindexBtn.disabled = false;
+    els.vectorReindexBtn.textContent = "Reindex Files";
+  }
+});
+
 els.searchInput.addEventListener("input", (e) => {
   state.search = e.target.value;
-  renderFilteredGrid();
+  if (state.kind === "vector") {
+    clearTimeout(state.vectorSearchTimer);
+    state.vectorSearchTimer = setTimeout(() => loadVectorView(), 220);
+  } else {
+    renderFilteredGrid();
+  }
 });
 
 els.sortSelect.addEventListener("change", (e) => {
@@ -660,6 +919,7 @@ window.addEventListener("popstate", () => {
 
 document.addEventListener("keydown", (e) => {
   if (!els.mkdirModal.hidden && e.key === "Escape") closeMkdirModal();
+  if (!els.vectorModal.hidden && e.key === "Escape") closeVectorModal();
   if (!els.deleteModal.hidden && e.key === "Escape") closeDeleteModal();
   if (els.modal.hidden) return;
   if (e.key === "Escape" && !document.fullscreenElement) closePreview();

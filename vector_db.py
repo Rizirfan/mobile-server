@@ -1,0 +1,401 @@
+"""Lightweight, zero-dependency SQLite vector database for PocketNode."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import sqlite3
+import struct
+import threading
+import time
+import uuid
+
+VECTOR_DIM = 256
+TEXT_PREVIEW_EXTS = {
+    ".txt", ".md", ".markdown", ".json", ".csv", ".tsv", ".log",
+    ".py", ".js", ".ts", ".jsx", ".tsx", ".css", ".html", ".htm",
+    ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".sh", ".srt", ".vtt",
+}
+MAX_TEXT_EXTRACT_BYTES = 64 * 1024
+
+_CAMEL_RE = re.compile(r"([a-z0-9])([A-Z])")
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def _tokenize(text: str) -> list[str]:
+    expanded = _CAMEL_RE.sub(r"\1 \2", text)
+    return _TOKEN_RE.findall(expanded.lower())
+
+
+def _hash_feature(feature: str, dim: int = VECTOR_DIM) -> tuple[int, float]:
+    digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=8).digest()
+    val = int.from_bytes(digest, "little", signed=False)
+    idx = val % dim
+    sign = 1.0 if ((val >> 32) & 1) == 0 else -1.0
+    return idx, sign
+
+
+def embed_text(text: str, dim: int = VECTOR_DIM) -> list[float]:
+    """Build a normalized dense vector using word, bigram, and character n-gram hashing."""
+    vec = [0.0] * dim
+    tokens = _tokenize(text)
+    if not tokens:
+        return vec
+
+    for i, tok in enumerate(tokens):
+        idx, sign = _hash_feature(f"w:{tok}", dim)
+        vec[idx] += 2.2 * sign
+
+        if i + 1 < len(tokens):
+            b_idx, b_sign = _hash_feature(f"b:{tok}_{tokens[i + 1]}", dim)
+            vec[b_idx] += 1.4 * b_sign
+
+        if len(tok) >= 3:
+            padded = f"^{tok}$"
+            for n in (3, 4):
+                if len(padded) >= n:
+                    for j in range(len(padded) - n + 1):
+                        g_idx, g_sign = _hash_feature(f"c{n}:{padded[j:j + n]}", dim)
+                        vec[g_idx] += 0.65 * g_sign
+
+    return normalize_vector(vec)
+
+
+def normalize_vector(vec: list[float]) -> list[float]:
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm <= 1e-12:
+        return [0.0] * len(vec)
+    return [x / norm for x in vec]
+
+
+def pack_vector(vec: list[float]) -> bytes:
+    return struct.pack(f"<{len(vec)}f", *vec)
+
+
+def unpack_vector(blob: bytes, dim: int) -> tuple[float, ...]:
+    return struct.unpack(f"<{dim}f", blob)
+
+
+def cosine_similarity(a: list[float] | tuple[float, ...], b: list[float] | tuple[float, ...]) -> float:
+    if len(a) != len(b):
+        return 0.0
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _extract_file_text(path: Path) -> str:
+    if path.suffix.lower() not in TEXT_PREVIEW_EXTS:
+        return ""
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(MAX_TEXT_EXTRACT_BYTES)
+        return raw.decode("utf-8", errors="ignore").strip()
+    except OSError:
+        return ""
+
+
+class VectorDB:
+    """Thread-safe SQLite-backed vector database for media indexing and custom records."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path).expanduser().resolve()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute("PRAGMA synchronous=NORMAL;")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS documents (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    vector BLOB NOT NULL,
+                    dim INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_kind ON documents(kind)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_updated ON documents(updated_at DESC)")
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def upsert(
+        self,
+        *,
+        doc_id: str | None = None,
+        kind: str = "note",
+        title: str = "",
+        content: str = "",
+        metadata: dict | None = None,
+        vector: list[float] | None = None,
+    ) -> dict:
+        clean_id = (doc_id or "").strip() or f"{kind}:{uuid.uuid4().hex[:12]}"
+        clean_kind = (kind or "note").strip().lower() or "note"
+        clean_title = (title or clean_id).strip()
+        clean_content = str(content or "").strip()
+        meta_obj = metadata if isinstance(metadata, dict) else {}
+
+        if vector is not None:
+            if not isinstance(vector, list) or not vector:
+                raise ValueError("vector must be a non-empty list of numbers")
+            norm_vec = normalize_vector([float(x) for x in vector])
+        else:
+            meta_text = json.dumps(meta_obj, ensure_ascii=False) if meta_obj else ""
+            combined = "\n".join(part for part in (clean_title, clean_content, meta_text) if part)
+            norm_vec = embed_text(combined, VECTOR_DIM)
+
+        dim = len(norm_vec)
+        blob = pack_vector(norm_vec)
+        now = int(time.time())
+        meta_json = json.dumps(meta_obj, ensure_ascii=False)
+
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO documents (id, kind, title, content, metadata_json, vector, dim, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    kind = excluded.kind,
+                    title = excluded.title,
+                    content = excluded.content,
+                    metadata_json = excluded.metadata_json,
+                    vector = excluded.vector,
+                    dim = excluded.dim,
+                    updated_at = excluded.updated_at
+                """,
+                (clean_id, clean_kind, clean_title, clean_content, meta_json, blob, dim, now),
+            )
+            self._conn.commit()
+
+        return {
+            "id": clean_id,
+            "kind": clean_kind,
+            "title": clean_title,
+            "content": clean_content[:400],
+            "metadata": meta_obj,
+            "dim": dim,
+            "updated_at": now,
+        }
+
+    def delete(self, doc_id: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def delete_prefix(self, id_prefix: str) -> int:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM documents WHERE id LIKE ?", (f"{id_prefix}%",))
+            self._conn.commit()
+            return cur.rowcount
+
+    def list_docs(self, kind: str = "all", limit: int = 50) -> list[dict]:
+        lim = max(1, min(500, int(limit)))
+        with self._lock:
+            if kind and kind != "all":
+                rows = self._conn.execute(
+                    """
+                    SELECT id, kind, title, content, metadata_json, dim, updated_at
+                    FROM documents
+                    WHERE kind = ?
+                    ORDER BY updated_at DESC, title ASC
+                    LIMIT ?
+                    """,
+                    (kind, lim),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, kind, title, content, metadata_json, dim, updated_at
+                    FROM documents
+                    ORDER BY updated_at DESC, title ASC
+                    LIMIT ?
+                    """,
+                    (lim,),
+                ).fetchall()
+
+        return [self._row_to_dict(row) for row in rows]
+
+    def search(
+        self,
+        *,
+        query: str = "",
+        vector: list[float] | None = None,
+        kind: str = "all",
+        limit: int = 20,
+        min_score: float = 0.05,
+    ) -> list[dict]:
+        lim = max(1, min(200, int(limit)))
+        if vector is not None:
+            if not isinstance(vector, list) or not vector:
+                raise ValueError("vector must be a non-empty list of numbers")
+            q_vec = normalize_vector([float(x) for x in vector])
+        else:
+            q_text = query.strip()
+            if not q_text:
+                return []
+            q_vec = embed_text(q_text, VECTOR_DIM)
+
+        q_dim = len(q_vec)
+        q_lower = query.strip().lower()
+
+        with self._lock:
+            if kind and kind != "all":
+                rows = self._conn.execute(
+                    "SELECT id, kind, title, content, metadata_json, vector, dim, updated_at FROM documents WHERE kind = ?",
+                    (kind,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT id, kind, title, content, metadata_json, vector, dim, updated_at FROM documents"
+                ).fetchall()
+
+        scored: list[tuple[float, dict]] = []
+        for row in rows:
+            if row["dim"] != q_dim:
+                continue
+            doc_vec = unpack_vector(row["vector"], q_dim)
+            sim = cosine_similarity(q_vec, doc_vec)
+            # Small exact substring boost for short keyword queries
+            if q_lower and (q_lower in row["title"].lower() or q_lower in row["content"].lower()):
+                sim = min(1.0, sim + 0.18)
+            if sim < min_score:
+                continue
+            item = self._row_to_dict(row)
+            item["score"] = round(sim, 4)
+            scored.append((sim, item))
+
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [item for _, item in scored[:lim]]
+
+    def stats(self) -> dict:
+        with self._lock:
+            total = self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            rows = self._conn.execute("SELECT kind, COUNT(*) AS cnt FROM documents GROUP BY kind").fetchall()
+            by_kind = {r["kind"]: r["cnt"] for r in rows}
+        db_size = self.db_path.stat().st_size if self.db_path.exists() else 0
+        return {
+            "total": total,
+            "by_kind": by_kind,
+            "files": by_kind.get("file", 0),
+            "notes": sum(cnt for k, cnt in by_kind.items() if k != "file"),
+            "dim": VECTOR_DIM,
+            "db_size_bytes": db_size,
+            "db_path": str(self.db_path),
+        }
+
+    def index_file(self, media_root: Path, file_path: Path, file_kind: str) -> bool:
+        """Index or update a single vault file if missing or modified."""
+        if not file_path.is_file():
+            return False
+        try:
+            rel = file_path.relative_to(media_root).as_posix()
+            stat = file_path.stat()
+        except (ValueError, OSError):
+            return False
+
+        doc_id = f"file:{rel}"
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT metadata_json FROM documents WHERE id = ?",
+                (doc_id,),
+            ).fetchone()
+        if existing:
+            try:
+                old_meta = json.loads(existing["metadata_json"])
+                if old_meta.get("size") == stat.st_size and old_meta.get("modified") == int(stat.st_mtime):
+                    return False
+            except Exception:
+                pass
+
+        folder = file_path.parent.relative_to(media_root).as_posix()
+        if folder == ".":
+            folder = ""
+        extracted = _extract_file_text(file_path)
+        content_parts = [
+            f"filename: {file_path.name}",
+            f"path: {rel}",
+            f"type: {file_kind}",
+            f"extension: {file_path.suffix.lower() or 'none'}",
+        ]
+        if folder:
+            content_parts.append(f"folder: {folder}")
+        if extracted:
+            content_parts.append(extracted)
+
+        self.upsert(
+            doc_id=doc_id,
+            kind="file",
+            title=file_path.name,
+            content="\n".join(content_parts),
+            metadata={
+                "path": rel,
+                "folder": folder,
+                "file_kind": file_kind,
+                "ext": file_path.suffix.lower(),
+                "size": stat.st_size,
+                "modified": int(stat.st_mtime),
+            },
+        )
+        return True
+
+    def sync_vault(self, media_root: Path, classify_fn) -> dict:
+        """Walk MEDIA_ROOT, index new/changed files, and prune deleted file vectors."""
+        seen_ids: set[str] = set()
+        indexed = 0
+        scanned = 0
+
+        if media_root.is_dir():
+            for entry in media_root.rglob("*"):
+                try:
+                    rel_parts = entry.relative_to(media_root).parts
+                except ValueError:
+                    continue
+                if any(part.startswith(".") for part in rel_parts):
+                    continue
+                if not entry.is_file():
+                    continue
+                scanned += 1
+                rel = entry.relative_to(media_root).as_posix()
+                seen_ids.add(f"file:{rel}")
+                if self.index_file(media_root, entry, classify_fn(entry)):
+                    indexed += 1
+
+        removed = 0
+        with self._lock:
+            rows = self._conn.execute("SELECT id FROM documents WHERE kind = 'file'").fetchall()
+            stale = [r["id"] for r in rows if r["id"] not in seen_ids]
+            for stale_id in stale:
+                self._conn.execute("DELETE FROM documents WHERE id = ?", (stale_id,))
+                removed += 1
+            if stale:
+                self._conn.commit()
+
+        return {"scanned": scanned, "indexed": indexed, "removed": removed}
+
+    @staticmethod
+    def _row_to_dict(row: sqlite3.Row) -> dict:
+        try:
+            meta = json.loads(row["metadata_json"])
+        except Exception:
+            meta = {}
+        return {
+            "id": row["id"],
+            "kind": row["kind"],
+            "title": row["title"],
+            "content": row["content"][:400],
+            "metadata": meta,
+            "dim": row["dim"],
+            "updated_at": row["updated_at"],
+        }
