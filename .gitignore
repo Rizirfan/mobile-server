@@ -3,5 +3,6 @@ __pycache__/
 .env
 *.log
 .cloudflared/
+.tunnel_url
 .DS_Store
 media/

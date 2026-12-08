@@ -52,7 +52,7 @@
               class="input"
               type="text"
               id="backend-url-input"
-              placeholder="https://your-phone.ngrok-free.dev or http://192.168.0.x:8080"
+              placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
               autocomplete="url"
               spellcheck="false"
             />
@@ -170,7 +170,7 @@
         statusText.textContent = "Offline";
         document.getElementById("metric-status").textContent = "offline";
         if (target) {
-          backendHint.textContent = `Waiting for mobile backend (${target})… Start ./start.sh and your tunnel on your phone.`;
+          backendHint.textContent = `Waiting for mobile backend (${target})… Run ./start.sh on your phone.`;
         } else {
           backendHint.textContent = "Frontend ready. Enter your mobile backend URL above, or start the server on your phone.";
         }

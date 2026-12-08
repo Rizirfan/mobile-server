@@ -1,6 +1,6 @@
-# PocketNode — Termux + ngrok / Cloudflare Mobile Media Server
+# PocketNode — Termux + Free Cloudflare / SSH Mobile Media Server
 
-A lightweight, zero-dependency landing page and private **Media Vault** designed to run on an Android phone in **Termux**—using your phone's storage to save and stream movies, photos, and files.
+A lightweight, zero-dependency landing page and private **Media Vault** designed to run on an Android phone in **Termux**—using your phone's storage to save and stream movies, photos, and files, with **100% free** resources (Render Static Site + Cloudflare Quick Tunnel or `localhost.run`, no ngrok or credit card needed).
 
 ## Features
 
@@ -23,10 +23,13 @@ You can host the static UI (`public/`) on **Render** and run the Python backend 
 
 ### 2. Start the Backend on Mobile (Termux)
 
-1. **Grant Termux access to Android shared storage** (run once on the phone and tap **Allow**):
+1. **Install free packages in Termux** (once):
    ```bash
+   pkg update && pkg upgrade -y
+   pkg install -y python git tmux cloudflared
    termux-setup-storage
    ```
+   *(Optional: `pkg install -y ffmpeg` for browser transcoding of MKV/HEVC, or `pkg install -y openssh` if you prefer `TUNNEL_MODE=localhost.run` instead of `cloudflared`.)*
 
 2. **Pull latest updates & make `start.sh` executable**:
    ```bash
@@ -35,28 +38,20 @@ You can host the static UI (`public/`) on **Render** and run the Python backend 
    chmod +x start.sh
    ```
 
-3. **Configure storage path & password**:
+3. **Configure storage path, password, and optional Render URL**:
    ```bash
    cp .env.example .env
    nano .env
    ```
-   Set `MEDIA_PASS` to your own password and `MEDIA_DIR` to where you want movies/photos stored (for example `/data/data/com.termux/files/home/storage/shared/PocketNode` or `/data/data/com.termux/files/home/storage/movies`).
+   Set `MEDIA_PASS` to your own password, `MEDIA_DIR` to where you want movies/photos stored (for example `/data/data/com.termux/files/home/storage/shared/PocketNode`), and optionally `FRONTEND_URL=https://your-app.onrender.com`.
 
-4. **Start the server** (in `tmux`):
+4. **Start backend + free HTTPS tunnel in one command** (inside `tmux`):
    ```bash
    tmux new -s server
    ./start.sh
    ```
+   `supervisor.py` automatically launches `server.py` **and** a free Cloudflare Quick Tunnel (`*.trycloudflare.com` — no account, no bandwidth cap) and prints your live Backend URL and Render link right in Termux.
 
-5. **Expose via ngrok or Cloudflare Tunnel** (in a second `tmux` window):
-   ```bash
-   termux-chroot ngrok http --url=<your-domain>.ngrok-free.dev 8080
-   ```
-   Or using Cloudflare Quick Tunnel (no account required):
-   ```bash
-   cloudflared tunnel --url http://localhost:8080
-   ```
-   Paste the resulting `https://...` URL into the **Mobile Backend URL** box on your Render frontend. Once `./start.sh` is running on the phone, Render automatically flips to **Online**.
-   *(Optional)* Set `CORS_ORIGINS=https://your-app.onrender.com` in `.env` on your phone to restrict cross-origin access to your Render site only.
+   *(Alternative free SSH tunnel with zero Cloudflare binary: set `TUNNEL_MODE=localhost.run` in `.env` and run `./start.sh`, or run `ssh -R 80:localhost:8080 nokey@localhost.run` in a second `tmux` window.)*
 
-> **Tip for big movies:** For full-speed, zero-data-cap streaming at home, open `http://192.168.0.6:8080/vault` on your local Wi-Fi. Free ngrok plans have monthly bandwidth limits.
+> **Tip for big movies:** For maximum LAN speed at home, open `http://<phone-wifi-ip>:8080/vault.html` on your local Wi-Fi.
