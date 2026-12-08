@@ -18,8 +18,10 @@ A lightweight, zero-dependency landing page and private **Media Vault** designed
 You can host the static UI (`public/`) on **Render** and run the Python backend (`server.py`) on your **Android phone in Termux**:
 
 ### 1. Deploy the Frontend on Render
-- Push this repo to GitHub and create a **Static Site** (or Blueprint using `render.yaml`) on Render with **Publish Directory** set to `public` (no build command needed unless you want to prefill `BACKEND_URL`).
-- Optional: set `BACKEND_URL` in Render's environment variables (e.g. `https://your-phone.ngrok-free.dev`) if you have a fixed tunnel domain, **or** leave it blank and paste your mobile backend URL right on the Render home page (or open `https://your-app.onrender.com/?backend=https://your-tunnel-url`).
+- Push this repo to GitHub and create a **Static Site** (or Blueprint using `render.yaml`) on Render with **Publish Directory** set to `public`. The default build writes `config.js` only when `BACKEND_URL` / `DISCOVERY_GIST_ID` env vars are set.
+- This Render deployment is **static only** — `/api/*` returns `404`. The browser talks directly to the Python backend on your phone, so the admin console still works from the Render URL.
+- Leave `BACKEND_URL` blank when you want the admin console to manage the address. Add `DISCOVERY_GIST_ID` in Render only if you use Gist discovery (see step 3).
+- Quick setup: open `https://mobile-server-1-rb49.onrender.com/?backend=https://your-tunnel-url` to connect one browser immediately.
 
 ### 2. Start the Backend on Mobile (Termux)
 
@@ -43,7 +45,7 @@ You can host the static UI (`public/`) on **Render** and run the Python backend 
    cp .env.example .env
    nano .env
    ```
-   Set `MEDIA_PASS` to your own password, `MEDIA_DIR` to where you want movies/photos stored (for example `/data/data/com.termux/files/home/storage/shared/PocketNode`), and optionally `FRONTEND_URL=https://your-app.onrender.com`.
+   Set `MEDIA_PASS` to your own password, `MEDIA_DIR` to where you want movies/photos stored (for example `/data/data/com.termux/files/home/storage/shared/PocketNode`), and `FRONTEND_URL=https://mobile-server-1-rb49.onrender.com`. For strict CORS lock-down, also set `CORS_ORIGINS=https://mobile-server-1-rb49.onrender.com`.
 
 4. **Start backend + free HTTPS tunnel in one command** (inside `tmux`):
    ```bash
@@ -53,5 +55,39 @@ You can host the static UI (`public/`) on **Render** and run the Python backend 
    `supervisor.py` automatically launches `server.py` **and** a free Cloudflare Quick Tunnel (`*.trycloudflare.com` — no account, no bandwidth cap) and prints your live Backend URL and Render link right in Termux.
 
    *(Alternative free SSH tunnel with zero Cloudflare binary: set `TUNNEL_MODE=localhost.run` in `.env` and run `./start.sh`, or run `ssh -R 80:localhost:8080 nokey@localhost.run` in a second `tmux` window.)*
+
+### 3. Connect public users from the Admin Console
+
+1. Open `https://mobile-server-1-rb49.onrender.com/admin-login.html` on any device.
+2. If the page asks for a **Mobile Backend URL**, paste the current `https://*.trycloudflare.com` address printed by `./start.sh`, then sign in as admin.
+3. In **Admin Console → Mobile Server Address**, paste the same URL and click **Publish to Users**.
+
+**Publish tries, in order:**
+
+| Channel | Setup | Result |
+| --- | --- | --- |
+| **GitHub Gist** | `DISCOVERY_GIST_ID` + `GITHUB_GIST_TOKEN` on the phone, and the same Gist ID in Render `config.js` / env | URL changes reach users instantly, no redeploy |
+| **GitHub repo API** | `GITHUB_REPO_TOKEN` (classic token with `repo` scope) on the phone | Updates `public/config.js` in GitHub; Render redeploys automatically |
+| **Git push** | A push-capable git remote on the phone (`AUTO_PUSH_CONFIG=1`) | Commits `public/config.js`; Render redeploys automatically |
+| **Direct link** | No setup | **Copy User Link** creates `?backend=...`; share it with users |
+
+`GITHUB_GIST_TOKEN` is reused for repository publishing when `GITHUB_REPO_TOKEN` is empty. By default the repo and branch are detected from `origin` and the current branch; override with `GITHUB_REPO`, `GITHUB_BRANCH`, and `GITHUB_CONFIG_PATH`.
+
+> **Why users see "Server not connected":** a static Render site cannot read your phone's files. At least one channel above must publish the current tunnel URL. The easiest permanent setup is a Gist: create a public Gist, put its ID in `DISCOVERY_GIST_ID` on the phone **and** in Render, add a GitHub token to `GITHUB_GIST_TOKEN`, then click **Publish to Users** once.
+
+**Recommended `.env` on the phone:**
+```env
+FRONTEND_URL=https://mobile-server-1-rb49.onrender.com
+CORS_ORIGINS=https://mobile-server-1-rb49.onrender.com
+DISCOVERY_GIST_ID=your_public_gist_id
+GITHUB_GIST_TOKEN=github_pat_with_gist_and_repo_scope
+GITHUB_REPO_TOKEN=github_pat_with_repo_contents_write
+```
+
+### Troubleshooting
+
+- **Admin sign-in works but Publish says "Saved address — share the user link":** no remote channel is configured or the GitHub token lacks permission. Share the copied `?backend=` link, then add `GITHUB_REPO_TOKEN` for automatic publishing.
+- **Users still show Offline after Publish:** wait for Render to finish the redeploy, then reload. If you only configured a Gist, share the admin's `?gist=...` link once so browsers learn the Gist ID.
+- **Admin console opens but cannot reach the backend:** confirm `./start.sh` is still running, the tunnel URL is current, and `CORS_ORIGINS` allows the Render origin.
 
 > **Tip for big movies:** For maximum LAN speed at home, open `http://<phone-wifi-ip>:8080/vault.html` on your local Wi-Fi.

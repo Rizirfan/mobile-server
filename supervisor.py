@@ -1,5 +1,6 @@
 """Process supervisor that runs server.py and auto-updates from Git."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from urllib.parse import quote
 
 from discovery import publish_discovery_url
@@ -198,8 +201,8 @@ def _env_flag(name: str, default: bool = True) -> bool:
     return raw not in {"0", "false", "no", "off"}
 
 
-def write_config_js(backend_url: str, gist_id: str = "", config_path: Path = CONFIG_JS_FILE) -> bool:
-    """Write public/config.js with the live tunnel URL; return True if content changed."""
+def render_config_js(backend_url: str, gist_id: str = "", config_path: Path = CONFIG_JS_FILE) -> str:
+    """Return the public/config.js contents for the active backend URL."""
     existing = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
     resolved_gist = gist_id.strip()
     if not resolved_gist and existing:
@@ -207,18 +210,159 @@ def write_config_js(backend_url: str, gist_id: str = "", config_path: Path = CON
         if match:
             resolved_gist = match.group(1).strip()
 
-    content = (
+    return (
         "// Auto-managed by supervisor.py or Render build.\n"
         "window.POCKETNODE_CONFIG = {\n"
         f"  BACKEND_URL: {json.dumps(backend_url.strip().rstrip('/'))},\n"
         f"  DISCOVERY_GIST_ID: {json.dumps(resolved_gist)},\n"
         "};\n"
     )
+
+
+def write_config_js(backend_url: str, gist_id: str = "", config_path: Path = CONFIG_JS_FILE) -> bool:
+    """Write public/config.js with the live tunnel URL; return True if content changed."""
+    existing = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    content = render_config_js(backend_url, gist_id=gist_id, config_path=config_path)
     if existing == content:
         return False
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(content, encoding="utf-8")
     return True
+
+
+def github_repo_slug(remote: str = "origin") -> str:
+    """Return owner/repo from git remote (or GITHUB_REPO env override)."""
+    override = os.environ.get("GITHUB_REPO", "").strip().strip("/")
+    if override:
+        return override
+    target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
+    res = run_git("remote", "get-url", target_remote, timeout=5)
+    if res.returncode != 0:
+        return ""
+    url = res.stdout.strip()
+    match = re.search(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?$", url, re.I)
+    if not match:
+        return ""
+    return f"{match.group(1)}/{match.group(2)}"
+
+
+def _github_api_request(
+    url: str, token: str, method: str = "GET", payload: dict | None = None
+) -> tuple[int, dict, str]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "PocketNode-Supervisor",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = resp.read().decode("utf-8")
+            return resp.status, (json.loads(body) if body else {}), ""
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            pass
+        return exc.code, {}, detail or f"HTTP {exc.code}"
+    except Exception as exc:
+        return 0, {}, str(exc)
+
+
+def _sync_local_after_api_commit(remote: str, branch: str) -> tuple[bool, str]:
+    """Fast-forward local git metadata after a repository API commit without touching files."""
+    target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
+    target_branch = (branch or current_branch()).strip() or "main"
+    with _GIT_LOCK:
+        fetch = run_git("fetch", target_remote, target_branch, "--quiet", timeout=20)
+        if fetch.returncode != 0:
+            return False, fetch.stderr.strip() or "git fetch failed"
+        upstream = f"{target_remote}/{target_branch}"
+        ancestor = run_git("merge-base", "--is-ancestor", "HEAD", upstream, timeout=10)
+        if ancestor.returncode != 0:
+            return False, "local branch has unpushed commits"
+        staged = run_git("diff", "--cached", "--name-only", timeout=10)
+        staged_files = {f.strip() for f in staged.stdout.splitlines() if f.strip()}
+        if staged_files - {"public/config.js"}:
+            return False, "other staged changes present"
+        reset = run_git("reset", "--mixed", upstream, timeout=15)
+        if reset.returncode != 0:
+            return False, reset.stderr.strip() or "git reset failed"
+    return True, f"{target_remote}/{target_branch}"
+
+
+def update_repo_config_via_api(
+    backend_url: str,
+    gist_id: str = "",
+    remote: str = "",
+    branch: str = "",
+) -> tuple[bool, str]:
+    """Update public/config.js through the GitHub Contents API (no git credentials needed)."""
+    token = (
+        os.environ.get("GITHUB_REPO_TOKEN", "").strip()
+        or os.environ.get("GITHUB_GIST_TOKEN", "").strip()
+    )
+    if not token:
+        return False, "GITHUB_REPO_TOKEN or GITHUB_GIST_TOKEN not set"
+
+    target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
+    target_branch = (
+        branch
+        or os.environ.get("GITHUB_BRANCH", "").strip()
+        or current_branch()
+    ).strip() or "main"
+    repo = github_repo_slug(target_remote)
+    if not repo:
+        return False, "Could not detect GitHub repository from git remote (set GITHUB_REPO)"
+
+    content = render_config_js(backend_url, gist_id=gist_id)
+    content_path = os.environ.get("GITHUB_CONFIG_PATH", "public/config.js").strip().strip("/")
+    api_url = f"https://api.github.com/repos/{repo}/contents/{content_path}?ref={quote(target_branch, safe='')}"
+
+    status, current, error = _github_api_request(api_url, token)
+    sha = ""
+    if status == 200:
+        try:
+            cached = base64.b64decode(current.get("content", "")).decode("utf-8")
+            if cached == content:
+                return True, "unchanged"
+            sha = current.get("sha", "")
+        except Exception:
+            return False, "Could not decode current repository config.js"
+    elif status != 404:
+        return False, error or f"GitHub API HTTP {status}"
+
+    payload = {
+        "message": "[publish] update mobile backend address",
+        "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+        "branch": target_branch,
+    }
+    if sha:
+        payload["sha"] = sha
+
+    status, data, error = _github_api_request(
+        f"https://api.github.com/repos/{repo}/contents/{content_path}",
+        token,
+        method="PUT",
+        payload=payload,
+    )
+    if status not in {200, 201}:
+        if status == 403:
+            return False, "GitHub token needs Contents write access to the repository"
+        return False, error or f"GitHub API HTTP {status}"
+
+    sync_ok, sync_detail = _sync_local_after_api_commit(target_remote, target_branch)
+    if not sync_ok:
+        return True, f"{repo}@{target_branch} (local sync pending: {sync_detail})"
+    return True, f"{repo}@{target_branch}"
+
 
 
 def auto_push_config(
@@ -297,7 +441,7 @@ def _publish_tunnel_async(url: str, remote: str, branch: str) -> None:
 
     pushed, detail = auto_push_config(url, remote=remote, branch=branch)
     if pushed:
-        print(f"[Discovery] Auto-pushed public/config.js -> {detail} (Render auto-sync active)", flush=True)
+        print(f"[Discovery] Auto-pushed public/config.js -> {detail} (Web auto-sync active)", flush=True)
     elif detail == "unchanged":
         print("[Discovery] public/config.js already matches active tunnel URL", flush=True)
     elif detail == "disabled":
@@ -327,9 +471,9 @@ def print_tunnel_banner(
     print(f"[Tunnel] Mobile backend LIVE via {provider} (100% free)", flush=True)
     print(f"[Tunnel] Backend URL:  {url}", flush=True)
     if frontend_url:
-        print(f"[Tunnel] Open Render:  {frontend_url}/?backend={quote(url, safe='')}", flush=True)
+        print(f"[Tunnel] Open Web App: {frontend_url}/?backend={quote(url, safe='')}", flush=True)
     else:
-        print(f"[Tunnel] Render query: ?backend={quote(url, safe='')}", flush=True)
+        print(f"[Tunnel] Query param:  ?backend={quote(url, safe='')}", flush=True)
     print("============================================================", flush=True)
     print("", flush=True)
 

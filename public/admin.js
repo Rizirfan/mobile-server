@@ -29,6 +29,7 @@ const els = {
   serverForm: document.getElementById("adm-server-form"),
   serverUrlInput: document.getElementById("adm-server-url-input"),
   publishBtn: document.getElementById("adm-publish-btn"),
+  publishResult: document.getElementById("adm-publish-result"),
   copyLinkBtn: document.getElementById("adm-copy-link-btn"),
   usersCountBadge: document.getElementById("users-count-badge"),
   userList: document.getElementById("admin-user-list"),
@@ -46,6 +47,17 @@ const els = {
 let pendingDeleteUsername = null;
 let monitorTimer = null;
 let monitorInFlight = false;
+let lastPublishLink = "";
+let lastPublishGistId = "";
+let lastFrontendBase = "";
+
+function buildUserLink(backendUrl, gistId, baseOverride = "") {
+  const origin = (baseOverride || window.location.origin || "").replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(origin)) return backendUrl || "";
+  if (gistId) return `${origin}/?gist=${encodeURIComponent(gistId)}`;
+  if (backendUrl) return `${origin}/?backend=${encodeURIComponent(backendUrl)}`;
+  return `${origin}/`;
+}
 
 function showToast(message, type = "info") {
   const el = document.createElement("div");
@@ -225,6 +237,7 @@ async function loadAdminOverview({ silent = false } = {}) {
     }
 
     const disc = data.discovery || {};
+    lastFrontendBase = (disc.frontend_url || "").replace(/\/+$/, "");
     const activeAddr = PocketAPI.getBackendUrl() || disc.tunnel_url || "";
     if (
       els.serverUrlInput &&
@@ -285,14 +298,21 @@ async function loadAdminOverview({ silent = false } = {}) {
       els.liveBadge.classList.add("online");
     }
     if (els.discoveryHint) {
-      els.discoveryHint.textContent = disc.gist_configured
-        ? `Users auto-connect via Gist (${disc.gist_id}) and auto-updated public/config.js.`
-        : disc.auto_push_config
-        ? "Tunnel URL auto-saves to public/config.js and pushes to GitHub on startup so users never paste links."
-        : "Set AUTO_PUSH_CONFIG=1 or DISCOVERY_GIST_ID so users connect automatically without pasting a URL.";
+      if (disc.gist_configured) {
+        els.discoveryHint.textContent = `Users auto-connect through Gist ${disc.gist_id} and public/config.js. Publish updates both instantly.`;
+      } else if (disc.repo_sync_configured) {
+        els.discoveryHint.textContent =
+          "Publish updates public/config.js in GitHub so the static site redeploys automatically. A Gist ID also enables instant URL changes.";
+      } else if (disc.auto_push_config) {
+        els.discoveryHint.textContent =
+          "Publish saves the address and pushes public/config.js to Git so Render redeploys. If the push fails, share the user link.";
+      } else {
+        els.discoveryHint.textContent =
+          "Publish saves the address on the phone. Use Copy User Link to connect users directly.";
+      }
     }
     if (els.publishBtn) {
-      els.publishBtn.disabled = !disc.gist_configured;
+      els.publishBtn.disabled = false;
     }
 
     renderUsers(data);
@@ -373,9 +393,19 @@ if (els.serverForm) {
 if (els.publishBtn) {
   els.publishBtn.addEventListener("click", async () => {
     const raw = els.serverUrlInput.value.trim();
+    if (!raw) {
+      showToast("Enter the mobile server address first", "error");
+      els.serverUrlInput.focus();
+      return;
+    }
     els.publishBtn.disabled = true;
+    els.publishBtn.textContent = "Publishing…";
+    if (els.publishResult) {
+      els.publishResult.hidden = true;
+      els.publishResult.textContent = "";
+    }
     try {
-      const res = await PocketAPI.apiFetch("/api/admin/discovery", {
+      const res = await PocketAPI.apiFetch("/api/admin/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ backend_url: raw }),
@@ -383,29 +413,66 @@ if (els.publishBtn) {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         if (data.backend_url) els.serverUrlInput.value = data.backend_url;
-        showToast("Published server address to all users", "success");
+        lastPublishGistId = data.gist && data.gist.ok ? data.gist.id : "";
+        lastPublishLink = buildUserLink(
+          data.backend_url || raw,
+          lastPublishGistId,
+          data.frontend_url || lastFrontendBase
+        ) || data.user_link || "";
+        const parts = [];
+        if (data.repo && data.repo.ok) {
+          parts.push("GitHub config updated — the site redeploys automatically.");
+        }
+        if (data.git && data.git.ok) parts.push("public/config.js pushed to Git.");
+        if (data.gist && data.gist.ok) {
+          parts.push("Gist discovery updated for instant URL changes.");
+          if (!(data.repo && data.repo.ok) && !(data.git && data.git.ok)) {
+            parts.push("Share the copied link once so browsers learn the Gist ID.");
+          }
+        }
+        if (!parts.length) {
+          parts.push(
+            "Saved on the phone. Public users still need this connection link — use Copy User Link."
+          );
+        }
+        if (els.publishResult) {
+          els.publishResult.hidden = false;
+          els.publishResult.textContent = parts.join(" ");
+        }
+        showToast(
+          data.automatic
+            ? "Published — users auto-connect"
+            : data.gist && data.gist.ok
+            ? "Discovery updated — share the link once"
+            : "Saved address — share the user link",
+          "success"
+        );
+        loadAdminOverview({ silent: true });
       } else {
         showToast(data.error || "Could not publish server address", "error");
       }
+    } catch {
+      showToast("Could not reach the mobile server to publish", "error");
     } finally {
       els.publishBtn.disabled = false;
+      els.publishBtn.textContent = "Publish to Users";
     }
   });
 }
 
 if (els.copyLinkBtn) {
   els.copyLinkBtn.addEventListener("click", async () => {
-    const addr = PocketAPI.normalizeBackendUrl(els.serverUrlInput.value.trim()) || PocketAPI.getBackendUrl();
-    const userUrl = PocketAPI.getDiscoveryGistId()
-      ? `${window.location.origin}/`
-      : addr
-      ? `${window.location.origin}/?backend=${encodeURIComponent(addr)}`
-      : `${window.location.origin}/`;
+    const addr =
+      PocketAPI.normalizeBackendUrl(els.serverUrlInput.value.trim()) || PocketAPI.getBackendUrl();
+    const gistId = PocketAPI.getDiscoveryGistId();
+    const userUrl =
+      lastPublishLink ||
+      buildUserLink(addr, gistId, lastFrontendBase);
     try {
       await navigator.clipboard.writeText(userUrl);
-      showToast("Copied direct user web app link", "success");
+      showToast("Copied user connection link", "success");
     } catch {
-      showToast(userUrl, "info");
+      window.prompt("Copy this user connection link:", userUrl);
     }
   });
 }

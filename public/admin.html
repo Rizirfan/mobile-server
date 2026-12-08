@@ -189,7 +189,7 @@
       <div class="admin-section-head">
         <div>
           <h2 class="section-title">Mobile Server Address</h2>
-          <p class="home-sub" id="adm-discovery-hint">Auto-synced on tunnel startup; override or copy user link below if needed.</p>
+          <p class="home-sub" id="adm-discovery-hint">Publish the current phone URL so users auto-connect, or copy a direct connection link.</p>
         </div>
         <span class="badge" id="adm-discovery-badge">Auto-sync: —</span>
       </div>
@@ -204,10 +204,11 @@
             autocomplete="url"
             spellcheck="false"
           />
-          <button class="btn secondary small" type="submit">Save Locally</button>
+          <button class="btn secondary small" type="submit">Use in This Browser</button>
           <button class="btn primary small" id="adm-publish-btn" type="button">Publish to Users</button>
           <button class="btn secondary small" id="adm-copy-link-btn" type="button">Copy User Link</button>
         </div>
+        <p class="home-sub publish-result" id="adm-publish-result" aria-live="polite" hidden></p>
       </form>
     </section>
 

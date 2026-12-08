@@ -10,6 +10,7 @@ import mimetypes
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import shutil
 import signal
@@ -141,6 +142,66 @@ ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip().lower() n
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+if FRONTEND_URL and "*" not in CORS_ORIGINS:
+    _frontend_parts = urlparse(FRONTEND_URL)
+    if _frontend_parts.scheme in {"http", "https"} and _frontend_parts.netloc:
+        _frontend_origin = f"{_frontend_parts.scheme}://{_frontend_parts.netloc}"
+        if _frontend_origin not in CORS_ORIGINS:
+            CORS_ORIGINS.append(_frontend_origin)
+
+LOCAL_HOST_RE = re.compile(
+    r"^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])",
+    re.IGNORECASE,
+)
+
+
+def normalize_backend_url(raw: str) -> str:
+    """Normalize a user-entered backend address, returning '' when invalid."""
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$", value)
+    if scheme_match and not re.match(r"^https?://", value, re.IGNORECASE):
+        # Allow host:port (e.g. localhost:8080) but reject javascript:, ftp:, etc.
+        if not scheme_match.group(2).isdigit():
+            return ""
+    if not re.match(r"^https?://", value, re.IGNORECASE):
+        value = f"{'http' if LOCAL_HOST_RE.match(value) else 'https'}://{value}"
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    host = parsed.hostname or ""
+    if not host or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return ""
+    if not re.match(r"^[a-zA-Z0-9.-]+$", host) and not re.match(r"^[0-9a-fA-F:]+$", host):
+        return ""
+    if port is not None and not (1 <= port <= 65535):
+        return ""
+    return f"{parsed.scheme.lower()}://{parsed.netloc}{parsed.path.rstrip('/')}"
+
+
+def build_public_link(base_url: str, backend_url: str = "", gist_id: str = "") -> str:
+    """Build a one-tap connection link for users."""
+    base = str(base_url or "").strip().rstrip("/")
+    if not base and not backend_url:
+        return ""
+    if gist_id:
+        link = f"{base}/?gist={quote(gist_id, safe='')}" if base else f"/?gist={quote(gist_id, safe='')}"
+    elif backend_url:
+        link = (
+            f"{base}/?backend={quote(backend_url, safe='')}"
+            if base
+            else f"/?backend={quote(backend_url, safe='')}"
+        )
+    else:
+        link = f"{base}/"
+    return link
+
 
 
 class AuthRateLimiter:
@@ -904,6 +965,11 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         not in {"0", "false", "no", "off"},
                         "auto_update": os.environ.get("AUTO_UPDATE", "1").strip().lower()
                         not in {"0", "false", "no", "off"},
+                        "frontend_url": FRONTEND_URL,
+                        "repo_sync_configured": bool(
+                            os.environ.get("GITHUB_REPO_TOKEN", "").strip()
+                            or os.environ.get("GITHUB_GIST_TOKEN", "").strip()
+                        ),
                     },
                     "data_summary": {
                         "vault": summarize_media_vault(),
@@ -1272,6 +1338,83 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": True, "username": target_user})
             except (ValueError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/publish":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                raw_url = str(data.get("backend_url") or "").strip()
+                if not raw_url:
+                    tunnel_file = BASE_DIR / ".tunnel_url"
+                    if tunnel_file.is_file():
+                        raw_url = tunnel_file.read_text(encoding="utf-8").strip()
+                url = normalize_backend_url(raw_url)
+                if not url:
+                    raise ValueError(
+                        "Enter a valid mobile server address, for example https://xxxx.trycloudflare.com"
+                    )
+
+                from supervisor import auto_push_config, update_repo_config_via_api, write_config_js
+
+                gist_id = os.environ.get("DISCOVERY_GIST_ID", "").strip()
+                gist_token = os.environ.get("GITHUB_GIST_TOKEN", "").strip()
+                changed = write_config_js(url, gist_id=gist_id, config_path=PUBLIC_DIR / "config.js")
+
+                gist_ok = False
+                if gist_id and gist_token:
+                    gist_ok, gist_msg = publish_discovery_url(url, gist_id=gist_id, token=gist_token)
+                elif not gist_id:
+                    gist_msg = "Set DISCOVERY_GIST_ID and GITHUB_GIST_TOKEN on the phone for Gist sync."
+                else:
+                    gist_msg = "Set GITHUB_GIST_TOKEN on the phone to enable Gist sync."
+
+                repo_ok, repo_msg = update_repo_config_via_api(
+                    url, gist_id=gist_id
+                )
+                pushed = False
+                push_msg = "skipped (repository sync already succeeded)" if repo_ok else ""
+                if not repo_ok:
+                    pushed, push_detail = auto_push_config(
+                        url, config_path=PUBLIC_DIR / "config.js"
+                    )
+                    push_msg = push_detail
+                    if not pushed and push_detail not in {"unchanged", "disabled"}:
+                        # Keep the phone's local copy usable even when remote sync fails.
+                        write_config_js(url, gist_id=gist_id, config_path=PUBLIC_DIR / "config.js")
+
+                request_origin = self.headers.get("Origin", "").strip().rstrip("/")
+                origin_parts = urlparse(request_origin) if request_origin else None
+                if not origin_parts or origin_parts.scheme not in {"http", "https"} or not origin_parts.netloc:
+                    request_origin = FRONTEND_URL
+                user_link = build_public_link(request_origin, backend_url=url, gist_id=gist_id if gist_ok else "")
+
+                self._send_json(
+                    {
+                        "ok": True,
+                        "backend_url": url,
+                        "config": {
+                            "path": "public/config.js",
+                            "changed": changed,
+                        },
+                        "gist": {
+                            "configured": bool(gist_id and gist_token),
+                            "ok": gist_ok,
+                            "id": gist_id,
+                            "message": gist_msg,
+                        },
+                        "repo": {"ok": repo_ok, "detail": repo_msg},
+                        "git": {"ok": pushed, "detail": push_msg},
+                        "frontend_url": request_origin,
+                        "user_link": user_link,
+                        "automatic": bool(repo_ok or pushed),
+                    }
+                )
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            except Exception as exc:
+                self._send_json({"error": f"Publish failed: {exc}"}, status=500)
             return
 
         if route == "/api/admin/discovery":

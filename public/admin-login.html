@@ -83,9 +83,33 @@
     const errEl = document.getElementById("login-error");
     const targetEl = document.getElementById("auth-target");
 
-    const isLikelyStaticHost = !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(
+    const hostLooksRemote = !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i.test(
       window.location.hostname
     );
+    let sameOriginBackend = false;
+    let backendProbeFinished = false;
+
+    async function probeSameOriginBackend() {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch("/api/status", {
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        clearTimeout(timer);
+        const contentType = res.headers.get("content-type") || "";
+        if (res.ok && contentType.includes("application/json")) {
+          const data = await res.json().catch(() => ({}));
+          sameOriginBackend = data && data.status === "online";
+        }
+      } catch {
+        sameOriginBackend = false;
+      } finally {
+        backendProbeFinished = true;
+      }
+    }
 
     function renderTarget(statusNote = "") {
       const backendUrl = PocketAPI.getBackendUrl();
@@ -113,10 +137,10 @@
           backendInput.focus();
         });
         targetEl.append(btn);
-      } else if (isLikelyStaticHost) {
-        backendField.hidden = false;
-        targetEl.textContent = "Enter your mobile backend URL (from ./start.sh on your phone) to sign in.";
-      } else {
+      } else if (!backendProbeFinished) {
+        backendField.hidden = true;
+        targetEl.textContent = "Checking for a mobile server on this address…";
+      } else if (sameOriginBackend) {
         backendField.hidden = true;
         targetEl.append("Backend: ");
         const sameSpan = document.createElement("span");
@@ -132,6 +156,11 @@
           backendInput.focus();
         });
         targetEl.append(btn);
+      } else {
+        backendField.hidden = false;
+        targetEl.textContent = hostLooksRemote
+          ? "Enter your mobile backend URL (from ./start.sh on your phone) to sign in."
+          : "This address has no mobile server yet. Enter your backend URL to sign in.";
       }
     }
 
@@ -139,8 +168,11 @@
 
     (async () => {
       await PocketAPI.ensureBackendReady(false);
+      if (!PocketAPI.getBackendUrl() && !backendProbeFinished) {
+        await probeSameOriginBackend();
+      }
       renderTarget();
-      if (!PocketAPI.getBackendUrl() && isLikelyStaticHost) return;
+      if (!PocketAPI.getBackendUrl() && !sameOriginBackend) return;
       try {
         let res;
         try {
@@ -190,7 +222,7 @@
             errEl.hidden = false;
             return;
           }
-        } else if (isLikelyStaticHost) {
+        } else if (!sameOriginBackend) {
           errEl.textContent = "Paste your mobile backend URL first (e.g. https://xxxx.trycloudflare.com).";
           errEl.hidden = false;
           backendInput.focus();

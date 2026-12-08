@@ -1928,6 +1928,13 @@ code {
   word-break: break-word;
 }
 
+.publish-result {
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 0.82rem;
+  word-break: break-word;
+}
+
 /* ============================================================
    Centered login
    ============================================================ */
