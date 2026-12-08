@@ -827,6 +827,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/media/mkdir":
             if not self._require_auth_json():
                 return
+            is_admin = user_role(self._authenticated_user()) == "admin"
             try:
                 data = self._read_json_body()
                 parent_rel = str(data.get("dir", ""))
@@ -836,14 +837,25 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not parent_dir.is_dir():
                     self._send_json({"error": "Parent directory not found"}, status=404)
                     return
-                target.mkdir(exist_ok=True)
+                if not is_admin and target.exists():
+                    self._send_json(
+                        {"error": "Folder already exists; standard users cannot modify existing folders"},
+                        status=403,
+                    )
+                    return
+                target.mkdir(exist_ok=is_admin)
                 self._send_json({"ok": True, "path": target.relative_to(MEDIA_ROOT).as_posix()})
+            except FileExistsError:
+                self._send_json(
+                    {"error": "Folder already exists; standard users cannot modify existing folders"},
+                    status=403,
+                )
             except (ValueError, PermissionError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return
 
         if route == "/api/media/delete":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             try:
                 data = self._read_json_body()
@@ -871,6 +883,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/media/upload":
             if not self._require_auth_json():
                 return
+            is_admin = user_role(self._authenticated_user()) == "admin"
             rel_dir = query.get("dir", [""])[0]
             raw_name = query.get("name", [""])[0]
             try:
@@ -884,11 +897,20 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 filename = sanitize_filename(raw_name)
                 target_dir = safe_media_path(rel_dir)
                 if not target_dir.is_dir():
+                    self.close_connection = True
                     self._send_json({"error": "Target directory not found"}, status=404)
                     return
                 dest = safe_media_path(f"{rel_dir}/{filename}" if rel_dir else filename)
+                if not is_admin and dest.exists():
+                    self.close_connection = True
+                    self._send_json(
+                        {"error": "File already exists; standard users cannot overwrite or update existing files"},
+                        status=403,
+                    )
+                    return
                 tmp_dest = dest.with_name(f".{dest.name}.uploading.{secrets.token_hex(4)}")
             except (ValueError, PermissionError) as exc:
+                self.close_connection = True
                 self._send_json({"error": str(exc)}, status=400)
                 return
 
@@ -901,6 +923,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                             raise IOError("Upload interrupted before Content-Length reached")
                         out.write(chunk)
                         remaining -= len(chunk)
+                if not is_admin and dest.exists():
+                    tmp_dest.unlink(missing_ok=True)
+                    self._send_json(
+                        {"error": "File already exists; standard users cannot overwrite or update existing files"},
+                        status=403,
+                    )
+                    return
                 tmp_dest.replace(dest)
                 VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
             except Exception as exc:
@@ -921,7 +950,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/vectors/upsert":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             try:
                 data = self._read_json_body(max_bytes=512 * 1024)
@@ -961,7 +990,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/vectors/delete":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             try:
                 data = self._read_json_body()
@@ -975,7 +1004,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/vectors/reindex":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             summary = VECTOR_DB.sync_vault(MEDIA_ROOT, classify_file)
             self._send_json({"ok": True, **summary, "stats": VECTOR_DB.stats()})

@@ -15,6 +15,7 @@ const KIND_TITLES = {
 const state = {
   dir: readDirFromHash(),
   kind: "all",
+  role: "user",
   search: "",
   sort: localStorage.getItem("pn_vault_sort") || "name",
   view: localStorage.getItem("pn_vault_view") === "list" ? "list" : "grid",
@@ -168,6 +169,7 @@ async function loadDirectory() {
     }
 
     state.mediaRoot = data.media_root;
+    state.role = data.role === "admin" ? "admin" : "user";
     state.folders = data.folders || [];
     state.files = data.files || [];
     state.capabilities = data.capabilities || { ffmpeg: false };
@@ -180,8 +182,8 @@ async function loadDirectory() {
 
     if (data.user && els.sidebarUserRow) {
       els.sidebarUserRow.hidden = false;
-      els.vaultUserBadge.textContent = `${data.user}${data.role === "admin" ? " · admin" : ""}`;
-      els.adminPanelLink.hidden = data.role !== "admin";
+      els.vaultUserBadge.textContent = `${data.user} · ${state.role === "admin" ? "admin" : "read/write"}`;
+      els.adminPanelLink.hidden = state.role !== "admin";
     }
 
     const free = formatBytes(data.storage.free_bytes);
@@ -307,13 +309,16 @@ function renderGrid(folders, files) {
     openBtn.className = "btn secondary small";
     openBtn.textContent = "Open";
     openBtn.addEventListener("click", openFolder);
+    actions.append(openBtn);
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn secondary small danger";
-    delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () => requestDelete(folder.path, folder.name));
-    actions.append(openBtn, delBtn);
+    if (state.role === "admin") {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn secondary small danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => requestDelete(folder.path, folder.name));
+      actions.append(delBtn);
+    }
 
     card.append(thumb, meta, actions);
     els.mediaGrid.appendChild(card);
@@ -359,14 +364,16 @@ function renderGrid(folders, files) {
     dl.className = "btn secondary small";
     dl.href = PocketAPI.mediaUrl(file.url, { download: "1" });
     dl.textContent = "Save";
+    actions.append(dl);
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn secondary small danger";
-    delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () => requestDelete(file.path, file.name));
-
-    actions.append(dl, delBtn);
+    if (state.role === "admin") {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn secondary small danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => requestDelete(file.path, file.name));
+      actions.append(delBtn);
+    }
     card.append(thumb, meta, actions);
     els.mediaGrid.appendChild(card);
   });
@@ -502,7 +509,14 @@ function uploadSingleFile(file, index, total) {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(new Error(xhr.responseText || `HTTP ${xhr.status}`));
+        let msg = `HTTP ${xhr.status}`;
+        try {
+          const parsed = JSON.parse(xhr.responseText || "{}");
+          if (parsed.error) msg = parsed.error;
+        } catch {
+          if (xhr.responseText) msg = xhr.responseText;
+        }
+        reject(new Error(msg));
       }
     });
 
