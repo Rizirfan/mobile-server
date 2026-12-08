@@ -84,6 +84,25 @@ const els = {
   vaultUserBadge: document.getElementById("vault-user-badge"),
   adminPanelLink: document.getElementById("admin-panel-link"),
   toastStack: document.getElementById("toast-stack"),
+  quickAccess: document.getElementById("quick-access"),
+  quickFolders: document.getElementById("quick-folders"),
+  quickAccessCount: document.getElementById("quick-access-count"),
+  railStorageBadge: document.getElementById("rail-storage-badge"),
+  railStorageRing: document.getElementById("rail-storage-ring"),
+  railStoragePct: document.getElementById("rail-storage-pct"),
+  railLegendUsed: document.getElementById("rail-legend-used"),
+  railLegendFree: document.getElementById("rail-legend-free"),
+  railLegendVideo: document.getElementById("rail-legend-video"),
+  railLegendImage: document.getElementById("rail-legend-image"),
+  railLegendAudio: document.getElementById("rail-legend-audio"),
+  railLegendFile: document.getElementById("rail-legend-file"),
+  railRecent: document.getElementById("rail-recent"),
+  railRecentCount: document.getElementById("rail-recent-count"),
+  railRecentEmpty: document.getElementById("rail-recent-empty"),
+  railRole: document.getElementById("rail-role"),
+  railRoot: document.getElementById("rail-root"),
+  railItems: document.getElementById("rail-items"),
+  vaultWorkspaceSub: document.getElementById("vault-workspace-sub"),
 };
 
 const ICONS = {
@@ -114,6 +133,14 @@ const ICONS = {
     <line x1="15" y1="24" x2="31" y2="24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-opacity="0.7"></line>
     <line x1="15" y1="30" x2="26" y2="30" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-opacity="0.5"></line>
   </svg>`,
+};
+
+const MINI_ICONS = {
+  folder: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></svg>`,
+  video: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7"></rect><polygon points="10 9 16 12 10 15 10 9" fill="currentColor"></polygon></svg>`,
+  image: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.7"></rect><circle cx="8.5" cy="9" r="1.5" fill="currentColor"></circle><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>`,
+  audio: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 17.5V6l10-2v11.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="17.5" r="2.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.7"></circle><circle cx="16.5" cy="15.5" r="2.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.7"></circle></svg>`,
+  file: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l5 5v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4.5A1.5 1.5 0 0 1 6.5 3z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></svg>`,
 };
 
 function showToast(message, type = "info") {
@@ -227,6 +254,26 @@ async function loadDirectory() {
     els.storagePath.textContent = data.media_root;
     els.storagePath.title = data.media_root;
 
+    if (els.railStorageBadge) els.railStorageBadge.textContent = `${usedPct}% used`;
+    if (els.railStorageRing) els.railStorageRing.style.setProperty("--pct", String(usedPct));
+    if (els.railStoragePct) els.railStoragePct.textContent = `${usedPct}%`;
+    if (els.railLegendUsed) els.railLegendUsed.textContent = formatBytes(data.storage.used_bytes || 0);
+    if (els.railLegendFree) els.railLegendFree.textContent = free;
+    if (els.railLegendVideo) els.railLegendVideo.textContent = String(counts.video ?? 0);
+    if (els.railLegendImage) els.railLegendImage.textContent = String(counts.image ?? 0);
+    if (els.railLegendAudio) els.railLegendAudio.textContent = String(counts.audio ?? 0);
+    if (els.railLegendFile) els.railLegendFile.textContent = String(counts.file ?? 0);
+    if (els.railRole) {
+      els.railRole.textContent = state.role === "admin" ? "Admin" : "Read / write";
+    }
+    if (els.railRoot) {
+      els.railRoot.textContent = data.media_root || "—";
+      els.railRoot.title = data.media_root || "";
+    }
+    if (els.vaultWorkspaceSub) {
+      els.vaultWorkspaceSub.textContent = state.role === "admin" ? "Admin workspace" : "Personal vault";
+    }
+
     renderBreadcrumbs(data.dir);
     renderFilteredGrid();
   } catch {
@@ -298,25 +345,122 @@ function renderFilteredGrid() {
   state.visibleFiles = files;
   const totalCount = folders.length + files.length;
   els.itemCount.textContent = `${totalCount} ${totalCount === 1 ? "item" : "items"}`;
+  if (els.railItems) els.railItems.textContent = String(totalCount);
 
   renderGrid(folders, files);
+  renderRecent();
+}
+
+function createQuickFolder(folder, openFolder) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "quick-folder";
+  btn.title = folder.name;
+
+  const top = document.createElement("span");
+  top.className = "quick-folder-top";
+  const icon = document.createElement("span");
+  icon.className = "quick-folder-icon";
+  icon.innerHTML = MINI_ICONS.folder;
+  top.appendChild(icon);
+
+  const name = document.createElement("span");
+  name.className = "quick-folder-name";
+  name.textContent = folder.name;
+
+  const meta = document.createElement("span");
+  meta.className = "quick-folder-meta";
+  meta.textContent = "Folder";
+
+  btn.append(top, name, meta);
+  btn.addEventListener("click", openFolder);
+  return btn;
+}
+
+function openRecentFile(file) {
+  let idx = state.visibleFiles.findIndex((f) => f.path === file.path);
+  if (idx < 0 && state.search) {
+    state.search = "";
+    els.searchInput.value = "";
+    renderFilteredGrid();
+    idx = state.visibleFiles.findIndex((f) => f.path === file.path);
+  }
+  if (idx >= 0) openPreviewAt(idx);
+}
+
+function renderRecent() {
+  if (!els.railRecent) return;
+  els.railRecent.innerHTML = "";
+  const recent = [...state.files]
+    .sort((a, b) => (b.modified || 0) - (a.modified || 0))
+    .slice(0, 5);
+
+  if (els.railRecentCount) {
+    const n = state.files.length;
+    els.railRecentCount.textContent = n ? `${n} ${n === 1 ? "file" : "files"}` : "";
+  }
+  if (els.railRecentEmpty) els.railRecentEmpty.hidden = recent.length > 0;
+
+  for (const file of recent) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "recent-item";
+
+    const icon = document.createElement("span");
+    icon.className = `recent-icon ${file.kind || "file"}`;
+    icon.innerHTML = MINI_ICONS[file.kind] || MINI_ICONS.file;
+
+    const meta = document.createElement("span");
+    meta.className = "recent-meta";
+    const name = document.createElement("span");
+    name.className = "recent-name";
+    name.textContent = file.name;
+    name.title = file.name;
+    const sub = document.createElement("span");
+    sub.className = "recent-sub";
+    const when = file.modified
+      ? new Date(file.modified * 1000).toLocaleDateString([], { month: "short", day: "numeric" })
+      : "—";
+    sub.textContent = `${formatBytes(file.size)} · ${when}`;
+    meta.append(name, sub);
+
+    btn.append(icon, meta);
+    btn.addEventListener("click", () => openRecentFile(file));
+    els.railRecent.appendChild(btn);
+  }
 }
 
 function renderGrid(folders, files) {
   els.mediaGrid.innerHTML = "";
+  const useQuick = Boolean(els.quickFolders) && !state.search.trim();
+  if (els.quickFolders) els.quickFolders.innerHTML = "";
+  if (els.quickAccess) {
+    els.quickAccess.hidden = !(useQuick && folders.length > 0);
+  }
+  if (els.quickAccessCount) {
+    els.quickAccessCount.textContent = folders.length
+      ? `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`
+      : "";
+  }
+
   const hasItems = folders.length > 0 || files.length > 0;
   els.emptyState.hidden = hasItems;
 
   for (const folder of folders) {
-    const card = document.createElement("article");
-    card.className = "card media-card";
-
     const openFolder = () => {
       setDir(folder.path);
       state.search = "";
       els.searchInput.value = "";
       loadDirectory();
     };
+
+    if (useQuick) {
+      els.quickFolders.appendChild(createQuickFolder(folder, openFolder));
+      continue;
+    }
+
+    const card = document.createElement("article");
+    card.className = "card media-card";
 
     const thumb = document.createElement("button");
     thumb.type = "button";

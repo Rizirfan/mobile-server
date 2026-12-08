@@ -43,6 +43,24 @@ const els = {
   deleteCancel: document.getElementById("user-delete-cancel"),
   deleteConfirm: document.getElementById("user-delete-confirm"),
   toastStack: document.getElementById("toast-stack"),
+  sidebar: document.getElementById("admin-sidebar"),
+  sidebarBackdrop: document.getElementById("admin-sidebar-backdrop"),
+  menuBtn: document.getElementById("admin-menu-btn"),
+  sidebarClose: document.getElementById("admin-sidebar-close"),
+  sidePct: document.getElementById("adm-side-pct"),
+  sideBar: document.getElementById("adm-side-bar"),
+  sideDetail: document.getElementById("adm-side-detail"),
+  storageRing: document.getElementById("adm-storage-ring"),
+  storageRingPct: document.getElementById("adm-storage-ring-pct"),
+  storageBadge: document.getElementById("adm-storage-badge"),
+  storageKpiSub: document.getElementById("adm-storage-kpi-sub"),
+  kpiStorageBar: document.getElementById("adm-kpi-storage-bar"),
+  kpiAccountsBar: document.getElementById("adm-kpi-accounts-bar"),
+  legendUsed: document.getElementById("adm-legend-used"),
+  legendFree: document.getElementById("adm-legend-free"),
+  legendFiles: document.getElementById("adm-legend-files"),
+  usersAdmins: document.getElementById("adm-users-admins"),
+  accountSearch: document.getElementById("account-search"),
 };
 
 let pendingDeleteUsername = null;
@@ -51,6 +69,32 @@ let monitorInFlight = false;
 let lastPublishLink = "";
 let lastPublishGistId = "";
 let lastFrontendBase = "";
+
+function openSidebar() {
+  if (!els.sidebar) return;
+  els.sidebar.classList.add("open");
+  if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = false;
+}
+
+function closeSidebar() {
+  if (!els.sidebar) return;
+  els.sidebar.classList.remove("open");
+  if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = true;
+}
+
+function applyAccountFilter() {
+  if (!els.userList || !els.accountSearch) return;
+  const q = els.accountSearch.value.trim().toLowerCase();
+  let visible = 0;
+  els.userList.querySelectorAll(".admin-user-row").forEach((row) => {
+    const match = !q || row.textContent.toLowerCase().includes(q);
+    row.hidden = !match;
+    if (match) visible += 1;
+  });
+  if (els.usersEmpty) {
+    els.usersEmpty.hidden = visible > 0 || Boolean(q);
+  }
+}
 
 function buildUserLink(backendUrl, gistId, baseOverride = "") {
   const origin = (baseOverride || window.location.origin || "").replace(/\/+$/, "");
@@ -183,6 +227,8 @@ function renderUsers(data) {
     row.append(info, actions);
     els.userList.appendChild(row);
   }
+
+  applyAccountFilter();
 }
 
 async function loadAdminOverview({ silent = false } = {}) {
@@ -233,6 +279,24 @@ async function loadAdminOverview({ silent = false } = {}) {
     els.storageBar.style.width = `${usedPct}%`;
     els.storageDetail.textContent = `${formatBytes(stg.free_bytes || 0)} free / ${formatBytes(stg.total_bytes || 0)}`;
     els.mediaRoot.textContent = stg.media_root || "—";
+
+    if (els.sidePct) els.sidePct.textContent = `${usedPct}%`;
+    if (els.sideBar) els.sideBar.style.width = `${usedPct}%`;
+    if (els.sideDetail) {
+      els.sideDetail.textContent = `${formatBytes(stg.free_bytes || 0)} free of ${formatBytes(stg.total_bytes || 0)}`;
+    }
+    if (els.storageRing) els.storageRing.style.setProperty("--pct", String(usedPct));
+    if (els.storageRingPct) els.storageRingPct.textContent = `${usedPct}%`;
+    if (els.storageBadge) {
+      els.storageBadge.textContent = `${usedPct}% used`;
+      els.storageBadge.classList.toggle("online", usedPct >= 90);
+    }
+    if (els.storageKpiSub) {
+      els.storageKpiSub.textContent = `${usedPct}% of ${formatBytes(stg.total_bytes || 0)} used`;
+    }
+    if (els.kpiStorageBar) els.kpiStorageBar.style.width = `${usedPct}%`;
+    if (els.legendUsed) els.legendUsed.textContent = formatBytes(stg.used_bytes || 0);
+    if (els.legendFree) els.legendFree.textContent = formatBytes(stg.free_bytes || 0);
     if (els.rootPreview && stg.admin_root) {
       els.rootPreview.textContent = `Root folder: ${stg.admin_root} — full CRUD for files, folders, and text configs.`;
     }
@@ -276,7 +340,22 @@ async function loadAdminOverview({ silent = false } = {}) {
       els.vectorTotal.textContent = `${vectors.total ?? 0} docs (${formatBytes(vectors.db_size_bytes || 0)})`;
     }
     if (els.usersTotal) {
-      els.usersTotal.textContent = `${usersList.length} total (${adminCount} admin)`;
+      const accountTotal = usersList.length + 1;
+      const adminTotal = adminCount + 1;
+      els.usersTotal.textContent = String(accountTotal);
+      if (els.usersAdmins) {
+        els.usersAdmins.textContent = `${adminTotal} admin${adminTotal === 1 ? "" : "s"} · ${
+          Math.max(0, accountTotal - adminTotal)
+        } standard`;
+      }
+      if (els.kpiAccountsBar) {
+        els.kpiAccountsBar.style.width = `${
+          accountTotal ? Math.round((adminTotal / accountTotal) * 100) : 0
+        }%`;
+      }
+    }
+    if (els.legendFiles) {
+      els.legendFiles.textContent = `${vault.files ?? 0} files · ${formatBytes(vault.total_bytes || 0)}`;
     }
     if (els.tunnelUrl) {
       const displayTunnel = disc.tunnel_url || activeAddr || "Local network only";
@@ -331,6 +410,20 @@ async function loadAdminOverview({ silent = false } = {}) {
 }
 
 els.refreshBtn.addEventListener("click", () => loadAdminOverview());
+
+if (els.menuBtn) els.menuBtn.addEventListener("click", openSidebar);
+if (els.sidebarClose) els.sidebarClose.addEventListener("click", closeSidebar);
+if (els.sidebarBackdrop) els.sidebarBackdrop.addEventListener("click", closeSidebar);
+if (els.sidebar) {
+  els.sidebar.querySelectorAll('a[href^="#"]').forEach((link) => {
+    link.addEventListener("click", () => {
+      if (window.matchMedia("(max-width: 920px)").matches) closeSidebar();
+    });
+  });
+}
+if (els.accountSearch) {
+  els.accountSearch.addEventListener("input", applyAccountFilter);
+}
 
 els.logoutBtn.addEventListener("click", async () => {
   try {

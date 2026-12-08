@@ -34,6 +34,14 @@
         </button>
       </div>
 
+      <div class="workspace-card">
+        <span class="workspace-avatar" aria-hidden="true">OS</span>
+        <span class="workspace-meta">
+          <span class="workspace-name">Own Server Cloud</span>
+          <span class="workspace-sub" id="vault-workspace-sub">Personal vault</span>
+        </span>
+      </div>
+
       <div class="sidebar-cta">
         <label class="btn primary upload-btn full-width">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -54,6 +62,7 @@
       </div>
 
       <nav class="sidebar-nav" aria-label="Categories">
+        <span class="nav-section-label">Library</span>
         <button class="nav-item active" data-kind="all" type="button">
           <span class="nav-label-wrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -165,79 +174,161 @@
       </header>
 
       <main class="vault-content" id="dropzone">
-        <div class="vault-controls">
-          <div class="vault-status-row">
-            <h1 class="vault-heading" id="vault-heading">All</h1>
-            <span class="badge" id="item-count">0</span>
-          </div>
-
-          <div class="search-view-group">
-            <input
-              class="input search-input"
-              type="search"
-              id="search-input"
-              placeholder="Search…"
-              aria-label="Search files"
-            />
-            <select class="select-input" id="sort-select" aria-label="Sort files">
-              <option value="name">Name</option>
-              <option value="newest">Newest</option>
-              <option value="largest">Largest</option>
-            </select>
-            <button
-              class="btn secondary small"
-              id="my-created-toggle"
-              type="button"
-              aria-pressed="false"
-              title="Show only items you created"
-              hidden
-            >My Created</button>
-            <div class="view-toggle" role="group" aria-label="View">
-              <button class="view-btn active" id="view-grid" type="button" title="Grid" aria-label="Grid">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="3" width="7" height="7"></rect>
-                  <rect x="14" y="3" width="7" height="7"></rect>
-                  <rect x="14" y="14" width="7" height="7"></rect>
-                  <rect x="3" y="14" width="7" height="7"></rect>
-                </svg>
-              </button>
-              <button class="view-btn" id="view-list" type="button" title="List" aria-label="List">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="8" y1="6" x2="21" y2="6"></line>
-                  <line x1="8" y1="12" x2="21" y2="12"></line>
-                  <line x1="8" y1="18" x2="21" y2="18"></line>
-                  <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                  <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                  <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                </svg>
-              </button>
+        <div class="vault-workspace">
+          <div class="vault-workspace-main">
+            <div class="quick-access" id="quick-access" hidden>
+              <div class="quick-access-head">
+                <h2 class="quick-access-title">Quick access</h2>
+                <span class="media-size" id="quick-access-count"></span>
+              </div>
+              <div class="quick-folders" id="quick-folders"></div>
             </div>
-          </div>
-        </div>
 
-        <div class="filter-tabs mobile-only-flex" role="tablist" aria-label="Filter">
-          <button class="tab active" data-kind="all" type="button">All</button>
-          <button class="tab" data-kind="video" type="button">Movies</button>
-          <button class="tab" data-kind="image" type="button">Photos</button>
-          <button class="tab" data-kind="audio" type="button">Audio</button>
-          <button class="tab" data-kind="file" type="button">Files</button>
-        </div>
+            <div class="vault-controls">
+              <div class="vault-status-row">
+                <h1 class="vault-heading" id="vault-heading">All</h1>
+                <span class="badge" id="item-count">0</span>
+              </div>
 
-        <div class="upload-progress card" id="upload-progress" hidden>
-          <div class="progress-head">
-            <span id="upload-label">Uploading…</span>
-            <div class="topbar-actions">
-              <span id="upload-pct">0%</span>
-              <button class="btn secondary small" id="cancel-upload" type="button">Cancel</button>
+              <div class="search-view-group">
+                <input
+                  class="input search-input"
+                  type="search"
+                  id="search-input"
+                  placeholder="Search files…"
+                  aria-label="Search files"
+                />
+                <select class="select-input" id="sort-select" aria-label="Sort files">
+                  <option value="name">Name</option>
+                  <option value="newest">Newest</option>
+                  <option value="largest">Largest</option>
+                </select>
+                <button
+                  class="btn secondary small"
+                  id="my-created-toggle"
+                  type="button"
+                  aria-pressed="false"
+                  title="Show only items you created"
+                  hidden
+                >My Created</button>
+                <div class="view-toggle" role="group" aria-label="View">
+                  <button class="view-btn active" id="view-grid" type="button" title="Grid" aria-label="Grid">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="7" height="7"></rect>
+                      <rect x="14" y="3" width="7" height="7"></rect>
+                      <rect x="14" y="14" width="7" height="7"></rect>
+                      <rect x="3" y="14" width="7" height="7"></rect>
+                    </svg>
+                  </button>
+                  <button class="view-btn" id="view-list" type="button" title="List" aria-label="List">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="8" y1="6" x2="21" y2="6"></line>
+                      <line x1="8" y1="12" x2="21" y2="12"></line>
+                      <line x1="8" y1="18" x2="21" y2="18"></line>
+                      <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                      <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                      <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                    </svg>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="progress-track">
-            <div class="progress-bar" id="upload-bar"></div>
-          </div>
-        </div>
 
-        <div class="media-grid" id="media-grid"></div>
-        <p class="empty-state" id="empty-state" hidden>Empty folder</p>
+            <div class="filter-tabs mobile-only-flex" role="tablist" aria-label="Filter">
+              <button class="tab active" data-kind="all" type="button">All</button>
+              <button class="tab" data-kind="video" type="button">Movies</button>
+              <button class="tab" data-kind="image" type="button">Photos</button>
+              <button class="tab" data-kind="audio" type="button">Audio</button>
+              <button class="tab" data-kind="file" type="button">Files</button>
+            </div>
+
+            <div class="upload-progress card" id="upload-progress" hidden>
+              <div class="progress-head">
+                <span id="upload-label">Uploading…</span>
+                <div class="topbar-actions">
+                  <span id="upload-pct">0%</span>
+                  <button class="btn secondary small" id="cancel-upload" type="button">Cancel</button>
+                </div>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar" id="upload-bar"></div>
+              </div>
+            </div>
+
+            <div class="media-grid" id="media-grid"></div>
+            <p class="empty-state" id="empty-state" hidden>Empty folder</p>
+          </div>
+
+          <aside class="vault-rail" aria-label="Storage and recent activity">
+            <section class="card rail-sticky">
+              <div class="rail-head">
+                <h2 class="rail-title">Storage quota</h2>
+                <span class="badge" id="rail-storage-badge">—</span>
+              </div>
+              <div class="storage-ring" id="rail-storage-ring" role="img" aria-label="Storage usage">
+                <span class="storage-ring-label">
+                  <span class="storage-ring-pct" id="rail-storage-pct">0%</span>
+                  <span class="storage-ring-caption">used</span>
+                </span>
+              </div>
+              <div class="legend">
+                <div class="legend-row">
+                  <span class="legend-label"><span class="legend-dot" style="background: #2563eb"></span>Used</span>
+                  <span class="legend-value" id="rail-legend-used">—</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label"><span class="legend-dot" style="background: #e2e8f0"></span>Free</span>
+                  <span class="legend-value" id="rail-legend-free">—</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label"><span class="legend-dot" style="background: #f59e0b"></span>Movies</span>
+                  <span class="legend-value" id="rail-legend-video">0</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label"><span class="legend-dot" style="background: #0ea5e9"></span>Photos</span>
+                  <span class="legend-value" id="rail-legend-image">0</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label"><span class="legend-dot" style="background: #8b5cf6"></span>Audio</span>
+                  <span class="legend-value" id="rail-legend-audio">0</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label"><span class="legend-dot" style="background: #94a3b8"></span>Files</span>
+                  <span class="legend-value" id="rail-legend-file">0</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="rail-head">
+                <h2 class="rail-title">Recent activity</h2>
+                <span class="media-size" id="rail-recent-count"></span>
+              </div>
+              <div class="recent-list" id="rail-recent"></div>
+              <p class="rail-empty" id="rail-recent-empty" hidden>No files in this folder yet.</p>
+            </section>
+
+            <section class="card">
+              <div class="rail-head">
+                <h2 class="rail-title">Workspace</h2>
+              </div>
+              <div class="legend">
+                <div class="legend-row">
+                  <span class="legend-label">Access</span>
+                  <span class="legend-value" id="rail-role">—</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label">Media root</span>
+                  <span class="legend-value" id="rail-root" title="">—</span>
+                </div>
+                <div class="legend-row">
+                  <span class="legend-label">Items here</span>
+                  <span class="legend-value" id="rail-items">0</span>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
       </main>
     </div>
   </div>
@@ -245,7 +336,7 @@
   <!-- Preview Modal -->
   <div class="modal" id="preview-modal" hidden>
     <div class="modal-backdrop" id="modal-close-bg"></div>
-    <div class="modal-dialog card">
+    <div class="modal-dialog card media-modal">
       <div class="modal-header">
         <strong class="modal-title" id="modal-title">Preview</strong>
         <div class="modal-actions">
