@@ -3292,6 +3292,48 @@ code {
   outline: none;
 }
 
+/* Compact sort control ------------------------------------- */
+.sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sort-control:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.sort-control-icon {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.sort-control .sort-select {
+  min-height: 36px;
+  padding: 6px 2px 6px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sort-control .sort-select:focus {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
 .error-text {
   color: #b91c1c;
   background: #fef2f2;
