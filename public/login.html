@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>Sign In — PocketNode</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -47,13 +48,13 @@
       <form id="login-form" class="auth-form">
         <label>
           <span>Username</span>
-          <input class="input" type="text" id="login-user" value="admin" autocomplete="username" required />
+          <input class="input" type="text" id="login-user" placeholder="Enter username" autocomplete="username" autofocus required />
         </label>
 
         <label>
           <span>Password</span>
           <div class="password-field">
-            <input class="input" type="password" id="login-pass" autocomplete="current-password" autofocus required />
+            <input class="input" type="password" id="login-pass" autocomplete="current-password" required />
             <button class="password-toggle" id="toggle-pass" type="button" aria-label="Show password">Show</button>
           </div>
         </label>
@@ -103,11 +104,8 @@
       passInput.autocomplete = isRegister ? "new-password" : "current-password";
       errEl.hidden = true;
 
-      if (isRegister && userInput.value.trim() === "admin") {
-        userInput.value = "";
+      if (isRegister) {
         userInput.focus();
-      } else if (!isRegister && !userInput.value.trim()) {
-        userInput.value = "admin";
       }
     }
 
