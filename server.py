@@ -1870,7 +1870,21 @@ def main() -> None:
         args=(MEDIA_ROOT, classify_file),
         daemon=True,
     ).start()
-    server = SecureThreadingHTTPServer((HOST, PORT), MobileServerHandler)
+    server = None
+    for attempt in range(4):
+        try:
+            server = SecureThreadingHTTPServer((HOST, PORT), MobileServerHandler)
+            break
+        except OSError as exc:
+            if attempt < 3:
+                time.sleep(1)
+                continue
+            print(
+                f"[PocketNode] Cannot bind {HOST}:{PORT} ({exc}). "
+                "Another instance may already be running — stop it with: pkill -f 'server.py|supervisor.py'",
+                flush=True,
+            )
+            sys.exit(1)
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
     print(f"Static root: {PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)

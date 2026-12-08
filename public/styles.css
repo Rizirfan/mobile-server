@@ -4394,3 +4394,145 @@ code {
     box-shadow: none;
   }
 }
+
+/* ============================================================
+   UI Refinement Layer — crisp depth, tabular metrics, smooth motion
+   ============================================================ */
+body {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+.topbar-wrap {
+  background: rgba(255, 255, 255, 0.86);
+  border-bottom-color: rgba(226, 232, 240, 0.9);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.03), 0 8px 24px -20px rgba(15, 23, 42, 0.18);
+}
+
+.card,
+.kpi-card,
+.portal-card {
+  border-color: rgba(226, 232, 240, 0.95);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 26px -20px rgba(15, 23, 42, 0.14);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.portal-card:hover,
+.portal-card:focus-visible {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+  box-shadow:
+    0 4px 10px rgba(15, 23, 42, 0.06),
+    0 18px 34px -20px rgba(37, 99, 235, 0.22);
+}
+
+.login-center .auth-card {
+  border-color: rgba(226, 232, 240, 0.95);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    0 24px 54px -26px rgba(15, 23, 42, 0.22);
+}
+
+.btn {
+  transition:
+    transform 0.14s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    color 0.16s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn.primary {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow:
+    0 1px 2px rgba(37, 99, 235, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow:
+    0 4px 12px rgba(37, 99, 235, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.input,
+select.input,
+textarea.input {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.input:focus,
+select.input:focus,
+textarea.input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.telemetry-cell .value,
+.kpi-value,
+#upload-pct,
+#fs-upload-pct,
+#adm-storage-pct,
+#storage-pct,
+#adm-updated-at {
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-target code,
+#adm-tunnel-url {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.dot.online {
+  animation: pulse 2.4s ease-in-out infinite;
+}
+
+.upload-progress.card {
+  border-color: var(--accent-border);
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+}
+
+.progress-bar {
+  transition: width 0.22s ease-out;
+}
+
+.media-card,
+.fs-card {
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+@media (hover: hover) {
+  .media-card:hover,
+  .fs-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow:
+      0 4px 10px rgba(15, 23, 42, 0.05),
+      0 14px 26px -18px rgba(15, 23, 42, 0.2);
+  }
+}
+
+.modal-backdrop {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
