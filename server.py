@@ -224,6 +224,30 @@ def classify_file(path: Path) -> str:
     return "file"
 
 
+def summarize_media_vault() -> dict:
+    counts = {"folders": 0, "files": 0, "video": 0, "image": 0, "audio": 0, "file": 0, "total_bytes": 0}
+    if not MEDIA_ROOT.is_dir():
+        return counts
+    for entry in MEDIA_ROOT.rglob("*"):
+        try:
+            rel_parts = entry.relative_to(MEDIA_ROOT).parts
+        except ValueError:
+            continue
+        if any(part.startswith(".") for part in rel_parts):
+            continue
+        if entry.is_dir():
+            counts["folders"] += 1
+        elif entry.is_file():
+            counts["files"] += 1
+            kind = classify_file(entry)
+            counts[kind] = counts.get(kind, 0) + 1
+            try:
+                counts["total_bytes"] += entry.stat().st_size
+            except OSError:
+                pass
+    return counts
+
+
 def sanitize_filename(name: str) -> str:
     base = Path(name).name.strip()
     if not base or base in {".", ".."}:
@@ -708,6 +732,14 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                             os.environ.get("DISCOVERY_GIST_ID", "").strip()
                             and os.environ.get("GITHUB_GIST_TOKEN", "").strip()
                         ),
+                        "auto_push_config": os.environ.get("AUTO_PUSH_CONFIG", "1").strip().lower()
+                        not in {"0", "false", "no", "off"},
+                        "auto_update": os.environ.get("AUTO_UPDATE", "1").strip().lower()
+                        not in {"0", "false", "no", "off"},
+                    },
+                    "data_summary": {
+                        "vault": summarize_media_vault(),
+                        "vectors": VECTOR_DB.stats(),
                     },
                     "users": USER_DB.list_users(),
                 }

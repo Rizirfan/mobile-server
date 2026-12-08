@@ -1,7 +1,16 @@
 const els = {
   badge: document.getElementById("admin-badge"),
   subtitle: document.getElementById("admin-subtitle"),
+  liveBadge: document.getElementById("adm-live-badge"),
+  updatedAt: document.getElementById("adm-updated-at"),
   regBadge: document.getElementById("admin-reg-badge"),
+  autoBadge: document.getElementById("adm-auto-badge"),
+  vaultFiles: document.getElementById("adm-vault-files"),
+  vaultBreakdown: document.getElementById("adm-vault-breakdown"),
+  vectorTotal: document.getElementById("adm-vector-total"),
+  usersTotal: document.getElementById("adm-users-total"),
+  tunnelUrl: document.getElementById("adm-tunnel-url"),
+  autoState: document.getElementById("adm-auto-state"),
   statusJson: document.getElementById("adm-status-json"),
   status: document.getElementById("adm-status"),
   uptime: document.getElementById("adm-uptime"),
@@ -35,6 +44,8 @@ const els = {
 };
 
 let pendingDeleteUsername = null;
+let monitorTimer = null;
+let monitorInFlight = false;
 
 function showToast(message, type = "info") {
   const el = document.createElement("div");
@@ -161,7 +172,9 @@ function renderUsers(data) {
   }
 }
 
-async function loadAdminOverview() {
+async function loadAdminOverview({ silent = false } = {}) {
+  if (monitorInFlight) return;
+  monitorInFlight = true;
   try {
     const res = await PocketAPI.apiFetch("/api/admin/overview");
     if (res.status === 401) {
@@ -180,7 +193,7 @@ async function loadAdminOverview() {
     }
     const data = await res.json();
     if (!res.ok) {
-      showToast(data.error || "Failed to load admin overview", "error");
+      if (!silent) showToast(data.error || "Failed to load admin overview", "error");
       return;
     }
 
@@ -213,17 +226,70 @@ async function loadAdminOverview() {
 
     const disc = data.discovery || {};
     const activeAddr = PocketAPI.getBackendUrl() || disc.tunnel_url || "";
-    if (els.serverUrlInput && !els.serverUrlInput.value) {
+    if (
+      els.serverUrlInput &&
+      document.activeElement !== els.serverUrlInput &&
+      !els.serverUrlInput.value
+    ) {
       els.serverUrlInput.value = activeAddr;
     }
+    const autoPushOn = Boolean(disc.auto_push_config);
+    const gistOn = Boolean(disc.gist_configured);
+    const autoUpdateOn = Boolean(disc.auto_update);
+    const syncModes = [];
+    if (autoPushOn) syncModes.push("Git Auto-Push");
+    if (gistOn) syncModes.push("Gist Sync");
+    const autoLabel = syncModes.length ? syncModes.join(" + ") : "Manual";
+
     if (els.discoveryBadge) {
-      els.discoveryBadge.textContent = disc.gist_configured ? "Auto-sync: On" : "Auto-sync: Manual";
-      els.discoveryBadge.classList.toggle("online", Boolean(disc.gist_configured));
+      els.discoveryBadge.textContent = `Auto-sync: ${autoLabel}`;
+      els.discoveryBadge.classList.toggle("online", autoPushOn || gistOn);
+    }
+
+    const summary = data.data_summary || {};
+    const vault = summary.vault || {};
+    const vectors = summary.vectors || {};
+    const usersList = Array.isArray(data.users) ? data.users : [];
+    const adminCount = usersList.filter((u) => u.role === "admin").length;
+
+    if (els.vaultFiles) {
+      els.vaultFiles.textContent = `${vault.files ?? 0} files (${formatBytes(vault.total_bytes || 0)})`;
+    }
+    if (els.vaultBreakdown) {
+      els.vaultBreakdown.textContent = `${vault.video ?? 0} vid · ${vault.image ?? 0} img · ${vault.audio ?? 0} aud · ${vault.folders ?? 0} dir`;
+    }
+    if (els.vectorTotal) {
+      els.vectorTotal.textContent = `${vectors.total ?? 0} docs (${formatBytes(vectors.db_size_bytes || 0)})`;
+    }
+    if (els.usersTotal) {
+      els.usersTotal.textContent = `${usersList.length} total (${adminCount} admin)`;
+    }
+    if (els.tunnelUrl) {
+      const displayTunnel = disc.tunnel_url || activeAddr || "Local network only";
+      els.tunnelUrl.textContent = displayTunnel.replace(/^https?:\/\//, "");
+      els.tunnelUrl.title = displayTunnel;
+    }
+    if (els.autoState) {
+      els.autoState.textContent = `${autoLabel} · Update ${autoUpdateOn ? "On" : "Off"}`;
+    }
+    if (els.autoBadge) {
+      els.autoBadge.textContent = autoPushOn || gistOn ? "Automation: Active" : "Automation: Local";
+      els.autoBadge.classList.toggle("online", autoPushOn || gistOn);
+    }
+    if (els.updatedAt) {
+      const now = new Date();
+      els.updatedAt.textContent = `Updated ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    }
+    if (els.liveBadge) {
+      els.liveBadge.textContent = "Live · 5s";
+      els.liveBadge.classList.add("online");
     }
     if (els.discoveryHint) {
       els.discoveryHint.textContent = disc.gist_configured
-        ? `Users auto-connect via Gist (${disc.gist_id}). Publish here or restart ./start.sh to update everyone.`
-        : "Set BACKEND_URL or DISCOVERY_GIST_ID in Render so users connect automatically without pasting a URL.";
+        ? `Users auto-connect via Gist (${disc.gist_id}) and auto-updated public/config.js.`
+        : disc.auto_push_config
+        ? "Tunnel URL auto-saves to public/config.js and pushes to GitHub on startup so users never paste links."
+        : "Set AUTO_PUSH_CONFIG=1 or DISCOVERY_GIST_ID so users connect automatically without pasting a URL.";
     }
     if (els.publishBtn) {
       els.publishBtn.disabled = !disc.gist_configured;
@@ -231,11 +297,19 @@ async function loadAdminOverview() {
 
     renderUsers(data);
   } catch {
-    showToast("Connection error while loading admin console", "error");
+    if (els.liveBadge) {
+      els.liveBadge.textContent = "Reconnecting…";
+      els.liveBadge.classList.remove("online");
+    }
+    if (!silent) {
+      showToast("Connection error while loading admin console", "error");
+    }
+  } finally {
+    monitorInFlight = false;
   }
 }
 
-els.refreshBtn.addEventListener("click", loadAdminOverview);
+els.refreshBtn.addEventListener("click", () => loadAdminOverview());
 
 els.logoutBtn.addEventListener("click", async () => {
   try {
@@ -336,4 +410,22 @@ if (els.copyLinkBtn) {
   });
 }
 
-PocketAPI.ensureBackendReady(false).then(() => loadAdminOverview());
+function startLiveMonitor() {
+  if (monitorTimer) clearInterval(monitorTimer);
+  monitorTimer = setInterval(() => {
+    if (!document.hidden) {
+      loadAdminOverview({ silent: true });
+    }
+  }, 5000);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    loadAdminOverview({ silent: true });
+  }
+});
+
+PocketAPI.ensureBackendReady(false).then(async () => {
+  await loadAdminOverview();
+  startLiveMonitor();
+});

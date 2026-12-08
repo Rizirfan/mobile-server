@@ -1,5 +1,6 @@
 """Process supervisor that runs server.py and auto-updates from Git."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ ENV_FILE = BASE_DIR / ".env"
 SERVER_SCRIPT = BASE_DIR / "server.py"
 SUPERVISOR_SCRIPT = Path(__file__).resolve()
 TUNNEL_URL_FILE = BASE_DIR / ".tunnel_url"
+CONFIG_JS_FILE = BASE_DIR / "public" / "config.js"
 
 CLOUDFLARE_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.(?:lhr\.life|localhost\.run)")
@@ -161,17 +163,123 @@ def resolve_tunnel_command(mode: str, port: int) -> tuple[str, list[str], re.Pat
     return None
 
 
-def print_tunnel_banner(provider: str, url: str, frontend_url: str) -> None:
+GIST_ID_JS_RE = re.compile(r'DISCOVERY_GIST_ID\s*:\s*"([^"]*)"')
+BACKEND_URL_JS_RE = re.compile(r'BACKEND_URL\s*:\s*"([^"]*)"')
+
+
+def _env_flag(name: str, default: bool = True) -> bool:
+    raw = os.environ.get(name, "1" if default else "0").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def write_config_js(backend_url: str, gist_id: str = "", config_path: Path = CONFIG_JS_FILE) -> bool:
+    """Write public/config.js with the live tunnel URL; return True if content changed."""
+    existing = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    resolved_gist = gist_id.strip()
+    if not resolved_gist and existing:
+        match = GIST_ID_JS_RE.search(existing)
+        if match:
+            resolved_gist = match.group(1).strip()
+
+    content = (
+        "// Auto-managed by supervisor.py or Render build.\n"
+        "window.POCKETNODE_CONFIG = {\n"
+        f"  BACKEND_URL: {json.dumps(backend_url.strip().rstrip('/'))},\n"
+        f"  DISCOVERY_GIST_ID: {json.dumps(resolved_gist)},\n"
+        "};\n"
+    )
+    if existing == content:
+        return False
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(content, encoding="utf-8")
+    return True
+
+
+def auto_push_config(
+    url: str,
+    remote: str = "",
+    branch: str = "",
+    config_path: Path = CONFIG_JS_FILE,
+) -> tuple[bool, str]:
+    """Save active tunnel URL to public/config.js and auto-push to Git if enabled."""
+    gist_id = os.environ.get("DISCOVERY_GIST_ID", "").strip()
+    changed = write_config_js(url, gist_id=gist_id, config_path=config_path)
+
+    if not _env_flag("AUTO_PUSH_CONFIG", default=True):
+        return changed, "disabled"
+
+    target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
+    target_branch = (branch or os.environ.get("AUTO_UPDATE_BRANCH", "")).strip() or current_branch()
+
     try:
-        TUNNEL_URL_FILE.write_text(f"{url}\n", encoding="utf-8")
-    except OSError:
-        pass
+        rel_config = config_path.resolve().relative_to(BASE_DIR.resolve()).as_posix()
+    except ValueError:
+        rel_config = "public/config.js"
+
+    add_res = run_git("add", rel_config)
+    if add_res.returncode != 0:
+        return False, add_res.stderr.strip() or "git add failed"
+
+    diff_res = run_git("diff", "--cached", "--quiet", "--", rel_config)
+    if diff_res.returncode == 0:
+        return False, "unchanged"
+
+    commit_res = run_git(
+        "-c",
+        "user.name=PocketNode Auto",
+        "-c",
+        "user.email=pocketnode@local",
+        "commit",
+        "-m",
+        "[auto] update mobile backend tunnel url",
+        "--",
+        rel_config,
+    )
+    if commit_res.returncode != 0:
+        return False, commit_res.stderr.strip() or commit_res.stdout.strip() or "git commit failed"
+
+    push_res = run_git("push", target_remote, target_branch, timeout=30)
+    if push_res.returncode != 0:
+        return False, push_res.stderr.strip() or push_res.stdout.strip() or "git push failed"
+
+    return True, f"{target_remote}/{target_branch}"
+
+
+def _publish_tunnel_async(url: str, remote: str, branch: str) -> None:
     if os.environ.get("DISCOVERY_GIST_ID", "").strip() and os.environ.get("GITHUB_GIST_TOKEN", "").strip():
         ok, msg = publish_discovery_url(url)
         if ok:
             print(f"[Discovery] Published active URL to Gist ({os.environ['DISCOVERY_GIST_ID']})", flush=True)
         else:
             print(f"[Discovery] Could not publish URL to Gist: {msg}", flush=True)
+
+    pushed, detail = auto_push_config(url, remote=remote, branch=branch)
+    if pushed:
+        print(f"[Discovery] Auto-pushed public/config.js -> {detail} (Render auto-sync active)", flush=True)
+    elif detail == "unchanged":
+        print("[Discovery] public/config.js already matches active tunnel URL", flush=True)
+    elif detail == "disabled":
+        print("[Discovery] Updated public/config.js locally (AUTO_PUSH_CONFIG=0)", flush=True)
+    else:
+        print(f"[Discovery] Saved public/config.js locally (auto-push skipped: {detail})", flush=True)
+
+
+def print_tunnel_banner(
+    provider: str,
+    url: str,
+    frontend_url: str,
+    remote: str = "",
+    branch: str = "",
+) -> None:
+    try:
+        TUNNEL_URL_FILE.write_text(f"{url}\n", encoding="utf-8")
+    except OSError:
+        pass
+    threading.Thread(
+        target=_publish_tunnel_async,
+        args=(url, remote, branch),
+        daemon=True,
+    ).start()
     print("", flush=True)
     print("============================================================", flush=True)
     print(f"[Tunnel] Mobile backend LIVE via {provider} (100% free)", flush=True)
@@ -189,6 +297,8 @@ def stream_tunnel_output(
     provider: str,
     pattern: re.Pattern[str],
     frontend_url: str,
+    remote: str = "",
+    branch: str = "",
 ) -> None:
     announced_url = ""
     assert proc.stdout is not None
@@ -196,7 +306,7 @@ def stream_tunnel_output(
         match = pattern.search(line)
         if match and match.group(0) != announced_url:
             announced_url = match.group(0)
-            print_tunnel_banner(provider, announced_url, frontend_url)
+            print_tunnel_banner(provider, announced_url, frontend_url, remote=remote, branch=branch)
         elif "error" in line.lower() or "failed" in line.lower():
             print(f"[Tunnel:{provider}] {line.rstrip()}", flush=True)
 
@@ -247,7 +357,7 @@ def main() -> None:
         )
         threading.Thread(
             target=stream_tunnel_output,
-            args=(proc, provider, pattern, frontend_url),
+            args=(proc, provider, pattern, frontend_url, remote, branch),
             daemon=True,
         ).start()
         return proc
