@@ -97,7 +97,7 @@ body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 button,
@@ -2385,7 +2385,7 @@ code {
 
 .vault-body {
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .portal-card.portal-user:hover,
@@ -2419,6 +2419,7 @@ code {
   position: sticky;
   top: 0;
   height: 100dvh;
+  align-self: start;
   display: flex;
   flex-direction: column;
   gap: 18px;
