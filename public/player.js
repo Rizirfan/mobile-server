@@ -74,6 +74,48 @@
     return { seekWrap, seekBuffered, seekFill, seekThumb, seekInput };
   }
 
+  function makeBtn(cls, label, html = "", title = "") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = cls;
+    if (title) btn.title = title;
+    if (label) btn.setAttribute("aria-label", label);
+    if (html) btn.innerHTML = html;
+    return btn;
+  }
+
+  function makeVolumeControl() {
+    const volWrap = document.createElement("div");
+    volWrap.className = "player-vol-wrap";
+    const muteBtn = makeBtn("player-btn", "Toggle mute", "", "Mute (M)");
+    const volSlider = document.createElement("input");
+    volSlider.type = "range";
+    volSlider.className = "player-vol-slider";
+    volSlider.min = "0";
+    volSlider.max = "1";
+    volSlider.step = "0.05";
+    volSlider.setAttribute("aria-label", "Volume");
+    volWrap.append(muteBtn, volSlider);
+    return { volWrap, muteBtn, volSlider };
+  }
+
+  function createHintFlasher(hintEl) {
+    let hintTimer = null;
+    return {
+      flash(text) {
+        hintEl.textContent = text;
+        hintEl.hidden = false;
+        clearTimeout(hintTimer);
+        hintTimer = setTimeout(() => {
+          hintEl.hidden = true;
+        }, 700);
+      },
+      clear() {
+        clearTimeout(hintTimer);
+      },
+    };
+  }
+
   function buildErrorCard(errorOverlay, file, reason, code, { isVideo = false, hasFfmpeg = false } = {}) {
     const fullStreamUrl = new URL(file.url, window.location.origin).href;
     errorOverlay.innerHTML = "";
@@ -136,7 +178,6 @@
     repeatBtn,
     onHint,
     onActivity,
-    onPlayStateChange,
     onEnded,
     extraKeyHandler,
   }) {
@@ -170,7 +211,6 @@
       playBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
       playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
       stage.classList.toggle("is-playing", playing);
-      if (typeof onPlayStateChange === "function") onPlayStateChange(playing);
       if (typeof onActivity === "function") onActivity();
     }
 
@@ -403,25 +443,9 @@
     const left = document.createElement("div");
     left.className = "player-group";
 
-    const playBtn = document.createElement("button");
-    playBtn.type = "button";
-    playBtn.className = "player-btn";
-    playBtn.setAttribute("aria-label", "Play");
-    playBtn.innerHTML = ICONS.play;
-
-    const backBtn = document.createElement("button");
-    backBtn.type = "button";
-    backBtn.className = "player-btn";
-    backBtn.title = "Back 10s (J / Left)";
-    backBtn.setAttribute("aria-label", "Back 10 seconds");
-    backBtn.innerHTML = ICONS.back10;
-
-    const fwdBtn = document.createElement("button");
-    fwdBtn.type = "button";
-    fwdBtn.className = "player-btn";
-    fwdBtn.title = "Forward 10s (L / Right)";
-    fwdBtn.setAttribute("aria-label", "Forward 10 seconds");
-    fwdBtn.innerHTML = ICONS.fwd10;
+    const playBtn = makeBtn("player-btn", "Play", ICONS.play);
+    const backBtn = makeBtn("player-btn", "Back 10 seconds", ICONS.back10, "Back 10s (J / Left)");
+    const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", ICONS.fwd10, "Forward 10s (L / Right)");
 
     const timeEl = document.createElement("span");
     timeEl.className = "player-time";
@@ -432,55 +456,13 @@
     const right = document.createElement("div");
     right.className = "player-group";
 
-    const volWrap = document.createElement("div");
-    volWrap.className = "player-vol-wrap";
-    const muteBtn = document.createElement("button");
-    muteBtn.type = "button";
-    muteBtn.className = "player-btn";
-    muteBtn.title = "Mute (M)";
-    muteBtn.setAttribute("aria-label", "Toggle mute");
-    const volSlider = document.createElement("input");
-    volSlider.type = "range";
-    volSlider.className = "player-vol-slider";
-    volSlider.min = "0";
-    volSlider.max = "1";
-    volSlider.step = "0.05";
-    volSlider.setAttribute("aria-label", "Volume");
-    volWrap.append(muteBtn, volSlider);
-
-    const repeatBtn = document.createElement("button");
-    repeatBtn.type = "button";
-    repeatBtn.className = "player-btn";
-    repeatBtn.title = "Repeat video (R)";
-    repeatBtn.setAttribute("aria-label", "Toggle repeat");
-    repeatBtn.innerHTML = ICONS.repeat;
-
-    const fitBtn = document.createElement("button");
-    fitBtn.type = "button";
-    fitBtn.className = "player-btn player-pill-btn";
-    fitBtn.title = "Screen fit (V)";
-    fitBtn.setAttribute("aria-label", "Screen fit mode");
-    fitBtn.innerHTML = `${ICONS.fit}<span>${FIT_MODES[fitIdx].label}</span>`;
-
-    const speedBtn = document.createElement("button");
-    speedBtn.type = "button";
-    speedBtn.className = "player-btn player-speed";
-    speedBtn.title = "Playback speed";
-
-    const pipBtn = document.createElement("button");
-    pipBtn.type = "button";
-    pipBtn.className = "player-btn player-pip-btn";
-    pipBtn.title = "Picture-in-Picture";
-    pipBtn.setAttribute("aria-label", "Picture-in-Picture");
-    pipBtn.innerHTML = ICONS.pip;
+    const { volWrap, muteBtn, volSlider } = makeVolumeControl();
+    const repeatBtn = makeBtn("player-btn", "Toggle repeat", ICONS.repeat, "Repeat video (R)");
+    const fitBtn = makeBtn("player-btn player-pill-btn", "Screen fit mode", `${ICONS.fit}<span>${FIT_MODES[fitIdx].label}</span>`, "Screen fit (V)");
+    const speedBtn = makeBtn("player-btn player-speed", "", "", "Playback speed");
+    const pipBtn = makeBtn("player-btn player-pip-btn", "Picture-in-Picture", ICONS.pip, "Picture-in-Picture");
     if (!document.pictureInPictureEnabled) pipBtn.hidden = true;
-
-    const fsBtn = document.createElement("button");
-    fsBtn.type = "button";
-    fsBtn.className = "player-btn";
-    fsBtn.title = "Fullscreen (F)";
-    fsBtn.setAttribute("aria-label", "Toggle fullscreen");
-    fsBtn.innerHTML = ICONS.fsEnter;
+    const fsBtn = makeBtn("player-btn", "Toggle fullscreen", ICONS.fsEnter, "Fullscreen (F)");
 
     right.append(fitBtn, speedBtn, repeatBtn, volWrap, pipBtn, fsBtn);
     row.append(left, right);
@@ -489,7 +471,7 @@
     container.appendChild(stage);
 
     let hideTimer = null;
-    let hintTimer = null;
+    const hint = createHintFlasher(seekHint);
     let lastTapAt = 0;
     let lastTapSide = null;
 
@@ -502,12 +484,7 @@
     }
 
     function flashHint(text) {
-      seekHint.textContent = text;
-      seekHint.hidden = false;
-      clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => {
-        seekHint.hidden = true;
-      }, 700);
+      hint.flash(text);
     }
 
     function cycleFitMode() {
@@ -643,7 +620,7 @@
     return {
       destroy() {
         clearTimeout(hideTimer);
-        clearTimeout(hintTimer);
+        hint.clear();
         document.removeEventListener("fullscreenchange", onFsChange);
         if (document.fullscreenElement === stage) {
           document.exitFullscreen().catch(() => {});
@@ -706,73 +683,25 @@
     const transport = document.createElement("div");
     transport.className = "player-audio-transport";
 
-    const backBtn = document.createElement("button");
-    backBtn.type = "button";
-    backBtn.className = "player-btn";
-    backBtn.title = "Back 10s (J / Left)";
-    backBtn.setAttribute("aria-label", "Back 10 seconds");
-    backBtn.innerHTML = ICONS.back10;
-
-    const playBtn = document.createElement("button");
-    playBtn.type = "button";
-    playBtn.className = "player-audio-play";
-    playBtn.setAttribute("aria-label", "Play");
-    playBtn.innerHTML = ICONS.play;
-
-    const fwdBtn = document.createElement("button");
-    fwdBtn.type = "button";
-    fwdBtn.className = "player-btn";
-    fwdBtn.title = "Forward 10s (L / Right)";
-    fwdBtn.setAttribute("aria-label", "Forward 10 seconds");
-    fwdBtn.innerHTML = ICONS.fwd10;
+    const backBtn = makeBtn("player-btn", "Back 10 seconds", ICONS.back10, "Back 10s (J / Left)");
+    const playBtn = makeBtn("player-audio-play", "Play", ICONS.play);
+    const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", ICONS.fwd10, "Forward 10s (L / Right)");
 
     transport.append(backBtn, playBtn, fwdBtn);
 
     const extraRow = document.createElement("div");
     extraRow.className = "player-audio-extras";
 
-    const speedBtn = document.createElement("button");
-    speedBtn.type = "button";
-    speedBtn.className = "player-btn player-speed";
-    speedBtn.title = "Playback speed";
-
-    const repeatBtn = document.createElement("button");
-    repeatBtn.type = "button";
-    repeatBtn.className = "player-btn";
-    repeatBtn.title = "Repeat track (R)";
-    repeatBtn.setAttribute("aria-label", "Toggle repeat");
-    repeatBtn.innerHTML = ICONS.repeat;
-
-    const volWrap = document.createElement("div");
-    volWrap.className = "player-vol-wrap";
-    const muteBtn = document.createElement("button");
-    muteBtn.type = "button";
-    muteBtn.className = "player-btn";
-    muteBtn.title = "Mute (M)";
-    muteBtn.setAttribute("aria-label", "Toggle mute");
-    const volSlider = document.createElement("input");
-    volSlider.type = "range";
-    volSlider.className = "player-vol-slider";
-    volSlider.min = "0";
-    volSlider.max = "1";
-    volSlider.step = "0.05";
-    volSlider.setAttribute("aria-label", "Volume");
-    volWrap.append(muteBtn, volSlider);
+    const speedBtn = makeBtn("player-btn player-speed", "", "", "Playback speed");
+    const repeatBtn = makeBtn("player-btn", "Toggle repeat", ICONS.repeat, "Repeat track (R)");
+    const { volWrap, muteBtn, volSlider } = makeVolumeControl();
 
     extraRow.append(repeatBtn, speedBtn, volWrap);
     controls.append(seekUI.seekWrap, timeRow, transport, extraRow);
     stage.append(audio, artwork, meta, hintEl, errorOverlay, controls);
     container.appendChild(stage);
 
-    let hintTimer = null;
-    function flashHint(text) {
-      hintEl.textContent = text;
-      hintEl.hidden = false;
-      clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => {
-        hintEl.hidden = true;
-      }, 700);
-    }
+    const hint = createHintFlasher(hintEl);
 
     const session = createMediaSession({
       media: audio,
@@ -788,7 +717,7 @@
       volSlider,
       speedBtn,
       repeatBtn,
-      onHint: flashHint,
+      onHint: hint.flash,
       onEnded: options.onEnded,
     });
 
@@ -806,7 +735,7 @@
 
     return {
       destroy() {
-        clearTimeout(hintTimer);
+        hint.clear();
         session.cleanup();
       },
     };

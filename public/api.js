@@ -85,22 +85,12 @@
     return String(localStorage.getItem(GIST_ID_KEY) || cfg.DISCOVERY_GIST_ID || "").trim();
   }
 
-  function setDiscoveryGistId(gistId) {
-    const clean = String(gistId || "").trim();
-    if (clean) localStorage.setItem(GIST_ID_KEY, clean);
-    else localStorage.removeItem(GIST_ID_KEY);
-  }
-
   function getBackendUrl() {
     const manual = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
     if (manual) return manual;
     const discovered = normalizeBackendUrl(localStorage.getItem(DISCOVERY_KEY) || "");
     if (discovered) return discovered;
     return getConfiguredDefault();
-  }
-
-  function hasCustomBackendUrl() {
-    return Boolean(normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || ""));
   }
 
   function setBackendUrl(raw) {
@@ -486,28 +476,69 @@
     };
   }
 
+  let deferredInstallPrompt = null;
+
+  function syncInstallButtons() {
+    const canInstall = Boolean(deferredInstallPrompt);
+    document.querySelectorAll("[data-pwa-install]").forEach((btn) => {
+      btn.hidden = !canInstall;
+    });
+  }
+
+  async function promptInstall() {
+    if (!deferredInstallPrompt) return false;
+    const evt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    syncInstallButtons();
+    try {
+      await evt.prompt();
+      const choice = await evt.userChoice;
+      return choice && choice.outcome === "accepted";
+    } catch {
+      return false;
+    }
+  }
+
+  function initPwa() {
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      syncInstallButtons();
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      syncInstallButtons();
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+      document.querySelectorAll("[data-pwa-install]").forEach((btn) => {
+        btn.addEventListener("click", () => promptInstall());
+      });
+      syncInstallButtons();
+    });
+  }
+
+  initPwa();
+
   window.PocketAPI = {
     normalizeBackendUrl,
     getBackendUrl,
-    getConfiguredDefault,
     getDiscoveryGistId,
-    setDiscoveryGistId,
-    hasCustomBackendUrl,
     setBackendUrl,
     clearBackendUrl,
-    extractConnection,
     applyConnectionInput,
     probeBackend,
     probeSameOriginBackend,
     ensureBackendReady,
-    getToken,
     setToken,
     clearToken,
     apiUrl,
     mediaUrl,
     transcodeUrl,
-    authHeaders,
     apiFetch,
     uploadBatch,
+    promptInstall,
   };
 })();

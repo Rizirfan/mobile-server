@@ -280,43 +280,49 @@ class UserDB:
             self._conn.commit()
             return cur.rowcount > 0
 
-    def record_folder(self, rel_path: str, owner: str) -> None:
+    def _record_owned(self, table: str, rel_path: str, owner: str) -> None:
         clean_path = rel_path.strip("/")
         clean_owner = owner.strip()
         if not clean_path or not clean_owner:
             return
         with self._lock:
             self._conn.execute(
-                """
-                INSERT OR IGNORE INTO vault_folders (path, owner, created_at)
-                VALUES (?, ?, ?)
-                """,
+                f"INSERT OR IGNORE INTO {table} (path, owner, created_at) VALUES (?, ?, ?)",
                 (clean_path, clean_owner, int(time.time())),
             )
             self._conn.commit()
 
-    def is_folder_owner(self, rel_path: str, username: str | None) -> bool:
+    def _is_owner(self, table: str, rel_path: str, username: str | None) -> bool:
         clean_path = rel_path.strip("/")
         clean_user = (username or "").strip()
         if not clean_path or not clean_user:
             return False
         with self._lock:
             row = self._conn.execute(
-                "SELECT 1 FROM vault_folders WHERE path = ? AND owner = ?",
+                f"SELECT 1 FROM {table} WHERE path = ? AND owner = ?",
                 (clean_path, clean_user),
             ).fetchone()
             return row is not None
 
-    def owned_folders(self, username: str | None) -> set[str]:
+    def _owned_paths(self, table: str, username: str | None) -> set[str]:
         clean_user = (username or "").strip()
         if not clean_user:
             return set()
         with self._lock:
             rows = self._conn.execute(
-                "SELECT path FROM vault_folders WHERE owner = ?",
+                f"SELECT path FROM {table} WHERE owner = ?",
                 (clean_user,),
             ).fetchall()
             return {str(row["path"]) for row in rows}
+
+    def record_folder(self, rel_path: str, owner: str) -> None:
+        self._record_owned("vault_folders", rel_path, owner)
+
+    def is_folder_owner(self, rel_path: str, username: str | None) -> bool:
+        return self._is_owner("vault_folders", rel_path, username)
+
+    def owned_folders(self, username: str | None) -> set[str]:
+        return self._owned_paths("vault_folders", username)
 
     def delete_folder_tree(self, rel_path: str) -> None:
         clean_path = rel_path.strip("/")
@@ -334,42 +340,13 @@ class UserDB:
             self._conn.commit()
 
     def record_file(self, rel_path: str, owner: str) -> None:
-        clean_path = rel_path.strip("/")
-        clean_owner = owner.strip()
-        if not clean_path or not clean_owner:
-            return
-        with self._lock:
-            self._conn.execute(
-                """
-                INSERT OR IGNORE INTO vault_files (path, owner, created_at)
-                VALUES (?, ?, ?)
-                """,
-                (clean_path, clean_owner, int(time.time())),
-            )
-            self._conn.commit()
+        self._record_owned("vault_files", rel_path, owner)
 
     def is_file_owner(self, rel_path: str, username: str | None) -> bool:
-        clean_path = rel_path.strip("/")
-        clean_user = (username or "").strip()
-        if not clean_path or not clean_user:
-            return False
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT 1 FROM vault_files WHERE path = ? AND owner = ?",
-                (clean_path, clean_user),
-            ).fetchone()
-            return row is not None
+        return self._is_owner("vault_files", rel_path, username)
 
     def owned_files(self, username: str | None) -> set[str]:
-        clean_user = (username or "").strip()
-        if not clean_user:
-            return set()
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT path FROM vault_files WHERE owner = ?",
-                (clean_user,),
-            ).fetchall()
-            return {str(row["path"]) for row in rows}
+        return self._owned_paths("vault_files", username)
 
     def delete_file_record(self, rel_path: str) -> None:
         clean_path = rel_path.strip("/")

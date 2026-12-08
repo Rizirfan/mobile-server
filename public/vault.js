@@ -528,7 +528,7 @@ function openPreviewAt(index) {
     );
   } else {
     const p = document.createElement("p");
-    p.textContent = "Preview not available for this file type. Use Save to download it.";
+    p.textContent = "No preview available. Use Save to download.";
     els.modalBody.appendChild(p);
   }
 
@@ -544,7 +544,7 @@ function closePreview() {
 
 function requestDelete(path, name) {
   state.pendingDelete = { path, name };
-  els.deleteDesc.textContent = `"${name}" will be permanently removed from your phone's storage.`;
+  els.deleteDesc.textContent = `"${name}" will be permanently deleted.`;
   els.deleteModal.hidden = false;
   els.deleteConfirm.focus();
 }

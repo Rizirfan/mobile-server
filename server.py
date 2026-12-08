@@ -58,6 +58,8 @@ mimetypes.add_type("video/x-matroska", ".mkv")
 mimetypes.add_type("video/quicktime", ".mov")
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/avif", ".avif")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 def load_dotenv(path: Path) -> None:
@@ -513,6 +515,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 "img-src 'self' data: blob: https: http:; "
                 "media-src 'self' blob: https: http:; "
                 "connect-src 'self' https: http:; "
+                "manifest-src 'self'; "
+                "worker-src 'self'; "
                 "object-src 'none'; "
                 "frame-ancestors 'none'; "
                 "base-uri 'self'; "
@@ -521,7 +525,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         path_only = urlparse(self.path).path
-        if path_only in {"/", "/vault", "/vault/", "/login", "/login/", "/admin", "/admin/", "/admin-root", "/admin-root/", "/admin-login", "/admin-login/"} or path_only.endswith((".html", ".css", ".js")):
+        if (
+            path_only in {"/", "/vault", "/vault/", "/login", "/login/", "/admin", "/admin/", "/admin-root", "/admin-root/", "/admin-login", "/admin-login/", "/sw.js", "/manifest.webmanifest"}
+            or path_only.endswith((".html", ".css", ".js"))
+        ):
             self.send_header("Cache-Control", "no-cache")
         self._send_security_headers(path_only)
         self._send_cors_headers()
@@ -861,6 +868,89 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             }
         )
 
+    def _handle_upload(
+        self,
+        root: Path,
+        rel_dir: str,
+        raw_name: str,
+        *,
+        allow_hidden: bool,
+        restrict_existing: bool = False,
+        auth_user: str | None = None,
+    ) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        if length < 0:
+            self._send_json({"error": "Content-Length header required"}, status=411)
+            return
+        if length > MAX_UPLOAD_BYTES:
+            self.close_connection = True
+            self._send_json({"error": "File exceeds maximum allowed upload size"}, status=413)
+            return
+
+        try:
+            filename = sanitize_filename(raw_name, allow_hidden=allow_hidden)
+            target_dir = safe_scoped_path(root, rel_dir, block_hidden=not allow_hidden)
+            if not target_dir.is_dir():
+                self.close_connection = True
+                self._send_json({"error": "Target directory not found"}, status=404)
+                return
+            dest = safe_scoped_path(
+                root,
+                f"{rel_dir}/{filename}" if rel_dir else filename,
+                block_hidden=not allow_hidden,
+            )
+            existed_before = dest.exists()
+            if restrict_existing and existed_before:
+                self.close_connection = True
+                self._send_json(
+                    {"error": "File already exists; standard users cannot overwrite or update existing files"},
+                    status=403,
+                )
+                return
+            tmp_dest = dest.with_name(f".{dest.name}.uploading.{secrets.token_hex(4)}")
+        except (ValueError, PermissionError) as exc:
+            self.close_connection = True
+            self._send_json({"error": str(exc)}, status=400)
+            return
+
+        remaining = length
+        try:
+            with tmp_dest.open("wb") as out:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
+                    if not chunk:
+                        raise IOError("Upload interrupted before Content-Length reached")
+                    out.write(chunk)
+                    remaining -= len(chunk)
+            if restrict_existing and dest.exists():
+                tmp_dest.unlink(missing_ok=True)
+                self._send_json(
+                    {"error": "File already exists; standard users cannot overwrite or update existing files"},
+                    status=403,
+                )
+                return
+            tmp_dest.replace(dest)
+            rel_saved = dest.relative_to(root).as_posix()
+            if root == MEDIA_ROOT:
+                if not existed_before and auth_user:
+                    USER_DB.record_file(rel_saved, auth_user)
+                VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
+            else:
+                sync_media_vector_after_write(dest)
+        except Exception:
+            if tmp_dest.exists():
+                tmp_dest.unlink(missing_ok=True)
+            self._send_json({"error": "Upload failed"}, status=500)
+            return
+
+        self._send_json(
+            {"ok": True, "name": dest.name, "path": rel_saved, "size": dest.stat().st_size},
+            status=201,
+        )
+
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Max-Age", "86400")
@@ -1166,7 +1256,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
             self.path = "/admin-login.html"
 
-        if route in {"/admin", "/admin/"}:
+        if route in {"/admin", "/admin/", "/admin-root", "/admin-root/"}:
             auth_user = self._authenticated_user()
             if not auth_user:
                 self._redirect("/admin-login")
@@ -1174,17 +1264,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if user_role(auth_user) != "admin":
                 self._redirect("/vault")
                 return
-            self.path = "/admin.html"
-
-        if route in {"/admin-root", "/admin-root/"}:
-            auth_user = self._authenticated_user()
-            if not auth_user:
-                self._redirect("/admin-login")
-                return
-            if user_role(auth_user) != "admin":
-                self._redirect("/vault")
-                return
-            self.path = "/admin-root.html"
+            self.path = "/admin-root.html" if route.startswith("/admin-root") else "/admin.html"
 
         if route in {"/vault", "/vault/"}:
             if not self._is_authenticated():
@@ -1561,60 +1641,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/admin/fs/upload":
             if not self._require_admin_json():
                 return
-            scope = query.get("scope", ["mobile"])[0]
-            rel_dir = query.get("dir", [""])[0]
-            raw_name = query.get("name", [""])[0]
-            root = admin_root_for_scope(scope)
-            try:
-                length = int(self.headers.get("Content-Length", "-1"))
-            except ValueError:
-                length = -1
-            if length < 0:
-                self._send_json({"error": "Content-Length header required"}, status=411)
-                return
-            if length > MAX_UPLOAD_BYTES:
-                self.close_connection = True
-                self._send_json({"error": "File exceeds maximum allowed upload size"}, status=413)
-                return
-            try:
-                filename = sanitize_filename(raw_name, allow_hidden=True)
-                target_dir = safe_scoped_path(root, rel_dir)
-                if not target_dir.is_dir():
-                    self.close_connection = True
-                    self._send_json({"error": "Target directory not found"}, status=404)
-                    return
-                dest = safe_scoped_path(root, f"{rel_dir}/{filename}" if rel_dir else filename)
-                tmp_dest = dest.with_name(f".{dest.name}.uploading.{secrets.token_hex(4)}")
-            except (ValueError, PermissionError) as exc:
-                self.close_connection = True
-                self._send_json({"error": str(exc)}, status=400)
-                return
-
-            remaining = length
-            try:
-                with tmp_dest.open("wb") as out:
-                    while remaining > 0:
-                        chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
-                        if not chunk:
-                            raise IOError("Upload interrupted before Content-Length reached")
-                        out.write(chunk)
-                        remaining -= len(chunk)
-                tmp_dest.replace(dest)
-                sync_media_vector_after_write(dest)
-            except Exception:
-                if tmp_dest.exists():
-                    tmp_dest.unlink(missing_ok=True)
-                self._send_json({"error": "Upload failed"}, status=500)
-                return
-
-            self._send_json(
-                {
-                    "ok": True,
-                    "name": dest.name,
-                    "path": dest.relative_to(root).as_posix(),
-                    "size": dest.stat().st_size,
-                },
-                status=201,
+            self._handle_upload(
+                admin_root_for_scope(query.get("scope", ["mobile"])[0]),
+                query.get("dir", [""])[0],
+                query.get("name", [""])[0],
+                allow_hidden=True,
+                restrict_existing=False,
+                auth_user=self._authenticated_user(),
             )
             return
 
@@ -1711,77 +1744,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if not self._require_auth_json():
                 return
             auth_user = self._authenticated_user()
-            is_admin = user_role(auth_user) == "admin"
-            rel_dir = query.get("dir", [""])[0]
-            raw_name = query.get("name", [""])[0]
-            try:
-                length = int(self.headers.get("Content-Length", "-1"))
-            except ValueError:
-                length = -1
-            if length < 0:
-                self._send_json({"error": "Content-Length header required"}, status=411)
-                return
-            if length > MAX_UPLOAD_BYTES:
-                self.close_connection = True
-                self._send_json({"error": "File exceeds maximum allowed upload size"}, status=413)
-                return
-            try:
-                filename = sanitize_filename(raw_name, allow_hidden=False)
-                target_dir = safe_media_path(rel_dir)
-                if not target_dir.is_dir():
-                    self.close_connection = True
-                    self._send_json({"error": "Target directory not found"}, status=404)
-                    return
-                dest = safe_media_path(f"{rel_dir}/{filename}" if rel_dir else filename)
-                existed_before = dest.exists()
-                if not is_admin and existed_before:
-                    self.close_connection = True
-                    self._send_json(
-                        {"error": "File already exists; standard users cannot overwrite or update existing files"},
-                        status=403,
-                    )
-                    return
-                tmp_dest = dest.with_name(f".{dest.name}.uploading.{secrets.token_hex(4)}")
-            except (ValueError, PermissionError) as exc:
-                self.close_connection = True
-                self._send_json({"error": str(exc)}, status=400)
-                return
-
-            remaining = length
-            try:
-                with tmp_dest.open("wb") as out:
-                    while remaining > 0:
-                        chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
-                        if not chunk:
-                            raise IOError("Upload interrupted before Content-Length reached")
-                        out.write(chunk)
-                        remaining -= len(chunk)
-                if not is_admin and dest.exists():
-                    tmp_dest.unlink(missing_ok=True)
-                    self._send_json(
-                        {"error": "File already exists; standard users cannot overwrite or update existing files"},
-                        status=403,
-                    )
-                    return
-                tmp_dest.replace(dest)
-                uploaded_rel = dest.relative_to(MEDIA_ROOT).as_posix()
-                if not existed_before and auth_user:
-                    USER_DB.record_file(uploaded_rel, auth_user)
-                VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
-            except Exception:
-                if tmp_dest.exists():
-                    tmp_dest.unlink(missing_ok=True)
-                self._send_json({"error": "Upload failed"}, status=500)
-                return
-
-            self._send_json(
-                {
-                    "ok": True,
-                    "name": dest.name,
-                    "path": dest.relative_to(MEDIA_ROOT).as_posix(),
-                    "size": dest.stat().st_size,
-                },
-                status=201,
+            self._handle_upload(
+                MEDIA_ROOT,
+                query.get("dir", [""])[0],
+                query.get("name", [""])[0],
+                allow_hidden=False,
+                restrict_existing=(user_role(auth_user) != "admin"),
+                auth_user=auth_user,
             )
             return
 

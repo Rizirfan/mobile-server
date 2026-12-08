@@ -20,11 +20,9 @@ const els = {
   host: document.getElementById("adm-host"),
   port: document.getElementById("adm-port"),
   version: document.getElementById("adm-version"),
-  storagePct: document.getElementById("adm-storage-pct"),
   storageBar: document.getElementById("adm-storage-bar"),
   storageDetail: document.getElementById("adm-storage-detail"),
   mediaRoot: document.getElementById("adm-media-root"),
-  rootPreview: document.getElementById("adm-root-preview"),
   discoveryHint: document.getElementById("adm-discovery-hint"),
   discoveryBadge: document.getElementById("adm-discovery-badge"),
   serverForm: document.getElementById("adm-server-form"),
@@ -48,9 +46,6 @@ const els = {
   sidebarBackdrop: document.getElementById("admin-sidebar-backdrop"),
   menuBtn: document.getElementById("admin-menu-btn"),
   sidebarClose: document.getElementById("admin-sidebar-close"),
-  sidePct: document.getElementById("adm-side-pct"),
-  sideBar: document.getElementById("adm-side-bar"),
-  sideDetail: document.getElementById("adm-side-detail"),
   storageRing: document.getElementById("adm-storage-ring"),
   storageRingPct: document.getElementById("adm-storage-ring-pct"),
   storageBadge: document.getElementById("adm-storage-badge"),
@@ -223,9 +218,9 @@ function renderUsers(data) {
     <div class="admin-user-info">
       <div class="admin-user-top">
         <strong></strong>
-        <span class="badge online">Primary Admin (.env)</span>
+        <span class="badge online">Primary Admin</span>
       </div>
-      <span class="media-size">Root mobile server account configured via .env</span>
+      <span class="media-size">Configured via .env</span>
     </div>
   `;
   primaryRow.querySelector("strong").textContent = data.primary_admin;
@@ -323,16 +318,10 @@ async function loadAdminOverview({ silent = false } = {}) {
     const usedPct = stg.total_bytes
       ? Math.min(100, Math.round((stg.used_bytes / stg.total_bytes) * 100))
       : 0;
-    if (els.storagePct) els.storagePct.textContent = `${usedPct}% used`;
     els.storageBar.style.width = `${usedPct}%`;
     els.storageDetail.textContent = `${formatBytes(stg.free_bytes || 0)} free / ${formatBytes(stg.total_bytes || 0)}`;
     els.mediaRoot.textContent = stg.media_root || "—";
 
-    if (els.sidePct) els.sidePct.textContent = `${usedPct}%`;
-    if (els.sideBar) els.sideBar.style.width = `${usedPct}%`;
-    if (els.sideDetail) {
-      els.sideDetail.textContent = `${formatBytes(stg.free_bytes || 0)} free of ${formatBytes(stg.total_bytes || 0)}`;
-    }
     if (els.storageRing) els.storageRing.style.setProperty("--pct", String(usedPct));
     if (els.storageRingPct) els.storageRingPct.textContent = `${usedPct}%`;
     if (els.storageBadge) {
@@ -345,9 +334,6 @@ async function loadAdminOverview({ silent = false } = {}) {
     if (els.kpiStorageBar) els.kpiStorageBar.style.width = `${usedPct}%`;
     if (els.legendUsed) els.legendUsed.textContent = formatBytes(stg.used_bytes || 0);
     if (els.legendFree) els.legendFree.textContent = formatBytes(stg.free_bytes || 0);
-    if (els.rootPreview && stg.admin_root) {
-      els.rootPreview.textContent = `Root folder: ${stg.admin_root} — full CRUD for files, folders, and text configs.`;
-    }
 
     const disc = data.discovery || {};
     lastFrontendBase = (disc.frontend_url || "").replace(/\/+$/, "");

@@ -433,7 +433,7 @@ function closeMkdirModal() {
 function openDeleteModal(target) {
   state.pendingDelete = target;
   els.deleteTitle.textContent = `Delete ${target.isDir ? "folder" : "file"}?`;
-  els.deleteDesc.textContent = `"${target.name}" will be permanently removed from mobile storage.`;
+  els.deleteDesc.textContent = `"${target.name}" will be permanently deleted.`;
   els.deleteModal.hidden = false;
   els.deleteConfirm.focus();
 }

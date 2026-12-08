@@ -3,6 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="PocketNode" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <title>PocketNode</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -14,16 +22,13 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-logo" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <rect x="6" y="2.5" width="12" height="19" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></rect>
-            <rect x="8.5" y="5.5" width="7" height="10.5" rx="1.2" fill="currentColor" fill-opacity="0.22"></rect>
-            <circle cx="12" cy="18.3" r="0.9" fill="currentColor"></circle>
-          </svg>
+          <img src="/icons/icon.svg" alt="" width="38" height="38" />
         </span>
         <span>PocketNode</span>
       </div>
 
       <div class="topbar-actions">
+        <button class="btn secondary small" id="pwa-install-btn" data-pwa-install type="button" hidden>Install App</button>
         <span class="badge" id="status-badge" aria-live="polite">
           <span class="dot" id="status-dot"></span>
           <span id="status-text">Checking</span>
@@ -36,15 +41,10 @@
     <section class="card home-welcome-card">
       <div class="home-hero">
         <div class="home-emblem" aria-hidden="true">
-          <svg width="40" height="40" viewBox="0 0 48 48" fill="none">
-            <rect x="13" y="5" width="22" height="38" rx="5.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2.2"></rect>
-            <rect x="17" y="10" width="14" height="22" rx="2.2" fill="currentColor" fill-opacity="0.22"></rect>
-            <path d="M21 21.5l2.5 2.5 4.5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
-            <circle cx="24" cy="37" r="1.6" fill="currentColor"></circle>
-          </svg>
+          <img src="/icons/icon.svg" alt="" width="72" height="72" />
         </div>
-        <h1 class="home-hero-title">Your Personal Pocket Cloud</h1>
-        <p class="home-hero-sub">Stream movies, browse photos, and keep files close—ready whenever you open the app.</p>
+        <h1 class="home-hero-title">PocketNode</h1>
+        <p class="home-hero-sub">Media, photos, and files from your phone.</p>
       </div>
 
       <div class="portal-grid">
@@ -57,7 +57,7 @@
           </div>
           <div class="portal-copy">
             <strong>User Vault</strong>
-            <span>Watch movies, view photos, listen to audio &amp; upload new files.</span>
+            <span>Movies, photos, audio &amp; files</span>
           </div>
           <span class="portal-arrow" aria-hidden="true">Open →</span>
         </a>
@@ -71,13 +71,13 @@
           </div>
           <div class="portal-copy">
             <strong>Admin Console</strong>
-            <span>Set server address, monitor health, manage accounts &amp; edit root data.</span>
+            <span>Server, accounts &amp; root files</span>
           </div>
           <span class="portal-arrow" aria-hidden="true">Sign in →</span>
         </a>
       </div>
 
-      <p class="home-status-note" id="home-status-note" aria-live="polite">Checking mobile server connection…</p>
+      <p class="home-status-note" id="home-status-note" aria-live="polite">Checking connection…</p>
 
       <div class="connect-panel" id="connect-panel" hidden>
         <div class="connect-head">
@@ -91,7 +91,7 @@
             id="connect-input"
             type="text"
             inputmode="url"
-            placeholder="Paste the address or code from your admin"
+            placeholder="Server URL or code"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -100,9 +100,7 @@
             <button class="btn primary small" id="connect-submit" type="submit">Connect</button>
             <button class="btn secondary small" id="connect-cancel" type="button" hidden>Cancel</button>
           </div>
-          <p class="connect-note" id="connect-note" aria-live="polite">
-            Ask your admin for the server address or code. You can paste the whole link they shared.
-          </p>
+          <p class="connect-note" id="connect-note" aria-live="polite">Paste server address or link.</p>
         </form>
       </div>
     </section>
@@ -119,6 +117,19 @@
       pollTimer = setTimeout(refreshStatus, ms);
     }
 
+    async function fetchServerStatus() {
+      let res = await PocketAPI.apiFetch("/api/status").catch(() => null);
+      if (!res || !res.ok || !(res.headers.get("content-type") || "").includes("application/json")) {
+        await PocketAPI.ensureBackendReady(true);
+        res = await PocketAPI.apiFetch("/api/status");
+      }
+      if (!res.ok || !(res.headers.get("content-type") || "").includes("application/json")) {
+        throw new Error("Backend unavailable");
+      }
+      const data = await res.json();
+      if (data.status !== "online") throw new Error("Invalid status");
+    }
+
     async function refreshStatus() {
       const badge = document.getElementById("status-badge");
       const statusText = document.getElementById("status-text");
@@ -126,39 +137,19 @@
 
       try {
         await PocketAPI.ensureBackendReady(false);
-        let res;
-        try {
-          res = await PocketAPI.apiFetch("/api/status");
-        } catch {
-          await PocketAPI.ensureBackendReady(true);
-          res = await PocketAPI.apiFetch("/api/status");
-        }
-        let contentType = res.headers.get("content-type") || "";
-        if (!res.ok || !contentType.includes("application/json")) {
-          await PocketAPI.ensureBackendReady(true);
-          res = await PocketAPI.apiFetch("/api/status");
-          contentType = res.headers.get("content-type") || "";
-        }
-        if (!res.ok || !contentType.includes("application/json")) {
-          throw new Error("Backend unavailable");
-        }
-        const data = await res.json();
-        if (data.status !== "online") {
-          throw new Error("Invalid status payload");
-        }
-
+        await fetchServerStatus();
         badge.classList.add("online");
         dot.classList.add("online");
         statusText.textContent = "Online";
-        statusNote.textContent = "Mobile server is online and ready to use.";
+        statusNote.textContent = "Server online.";
         schedulePoll(10000);
       } catch {
         badge.classList.remove("online");
         dot.classList.remove("online");
         statusText.textContent = "Offline";
         statusNote.textContent = PocketAPI.getBackendUrl()
-          ? "Mobile server is currently offline — waiting for admin to start it."
-          : "Server not connected yet — connect with the address or code from your admin.";
+          ? "Server offline."
+          : "No server connected.";
         schedulePoll(5000);
       }
     }
