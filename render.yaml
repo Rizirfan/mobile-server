@@ -16,6 +16,16 @@ services:
         sync: false
       - key: DISCOVERY_GIST_ID
         sync: false
+    headers:
+      - path: /config.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /api.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /*.html
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
     routes:
       - type: rewrite
         source: /login

@@ -158,19 +158,37 @@
         }
       }
 
-      const activeBackend = PocketAPI.getBackendUrl();
+      let activeBackend = PocketAPI.getBackendUrl();
       submitBtn.disabled = true;
       submitBtn.textContent = "Signing in…";
 
+      const loginPayload = JSON.stringify({
+        username: userInput.value.trim(),
+        password: passInput.value,
+      });
+
       try {
-        const res = await PocketAPI.apiFetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: userInput.value.trim(),
-            password: passInput.value,
-          }),
-        });
+        let res;
+        try {
+          res = await PocketAPI.apiFetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: loginPayload,
+          });
+        } catch (firstErr) {
+          const refreshedBackend = await PocketAPI.ensureBackendReady(true);
+          if (refreshedBackend && refreshedBackend !== activeBackend) {
+            activeBackend = refreshedBackend;
+            renderTarget();
+            res = await PocketAPI.apiFetch("/api/auth/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: loginPayload,
+            });
+          } else {
+            throw firstErr;
+          }
+        }
         const contentType = res.headers.get("content-type") || "";
         const data = contentType.includes("application/json")
           ? await res.json().catch(() => ({}))
@@ -192,7 +210,7 @@
         errEl.hidden = false;
       } catch {
         errEl.textContent = activeBackend
-          ? "Cannot reach mobile backend — make sure ./start.sh is running on your phone."
+          ? `Cannot reach mobile backend (${activeBackend}) — make sure ./start.sh is running on your phone and update the URL if it restarted.`
           : "Connection error — enter your mobile backend URL above.";
         errEl.hidden = false;
       } finally {

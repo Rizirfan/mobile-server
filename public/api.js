@@ -90,7 +90,34 @@
     localStorage.removeItem(DISCOVERY_KEY);
   }
 
+  async function refreshConfigScript() {
+    try {
+      const res = await fetch(`/config.js?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const text = await res.text();
+      const backendMatch = text.match(/BACKEND_URL\s*:\s*"([^"]*)"/);
+      const gistMatch = text.match(/DISCOVERY_GIST_ID\s*:\s*"([^"]*)"/);
+      const currentCfg = window.POCKETNODE_CONFIG || {};
+      window.POCKETNODE_CONFIG = {
+        ...currentCfg,
+        BACKEND_URL: backendMatch ? backendMatch[1] : currentCfg.BACKEND_URL || "",
+        DISCOVERY_GIST_ID: gistMatch ? gistMatch[1] : currentCfg.DISCOVERY_GIST_ID || "",
+      };
+    } catch {
+      // Ignore network errors while reloading config.js
+    }
+  }
+
   async function ensureBackendReady(forceRefresh = false) {
+    if (forceRefresh || !getBackendUrl()) {
+      await refreshConfigScript();
+      const freshDefault = getConfiguredDefault();
+      const currentManual = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
+      if (forceRefresh && freshDefault && currentManual && freshDefault !== currentManual) {
+        localStorage.removeItem(BACKEND_KEY);
+      }
+    }
+
     const gistId = getDiscoveryGistId();
     if (!gistId) return getBackendUrl();
     if (hasCustomBackendUrl() && !forceRefresh) return getBackendUrl();
