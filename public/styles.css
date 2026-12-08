@@ -2859,6 +2859,74 @@ code {
   }
 }
 
+/* Compact zero-scroll auth card */
+.login-center {
+  min-height: 100dvh;
+  padding: 16px;
+}
+
+.login-center .auth-card.auth-compact {
+  max-width: 400px;
+  padding: 20px 22px;
+}
+
+.auth-compact .auth-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.auth-compact .brand-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+.auth-role-pills {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.auth-role-pill {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.auth-role-pill.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.auth-compact .auth-head {
+  margin-bottom: 12px;
+}
+
+.auth-compact .auth-mode-tabs {
+  margin-bottom: 12px;
+}
+
+.auth-compact .auth-form {
+  gap: 10px;
+}
+
+.auth-compact .input {
+  min-height: 40px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
 /* ============================================================
    Flat UI theme — light, crisp, slate + blue
    ============================================================ */
@@ -4535,4 +4603,72 @@ textarea.input:focus {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Compact zero-scroll auth card */
+.login-center {
+  min-height: 100dvh;
+  padding: 16px;
+}
+
+.login-center .auth-card.auth-compact {
+  max-width: 400px;
+  padding: 20px 22px;
+}
+
+.auth-compact .auth-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.auth-compact .brand-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+.auth-role-pills {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.auth-role-pill {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.auth-role-pill.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.auth-compact .auth-head {
+  margin-bottom: 12px;
+}
+
+.auth-compact .auth-mode-tabs {
+  margin-bottom: 12px;
+}
+
+.auth-compact .auth-form {
+  gap: 10px;
+}
+
+.auth-compact .input {
+  min-height: 40px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
