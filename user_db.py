@@ -1,0 +1,142 @@
+"""Thread-safe SQLite user store with PBKDF2-HMAC-SHA256 password hashing."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import threading
+import time
+
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
+PBKDF2_ITERATIONS = 200_000
+
+
+class DuplicateUserError(ValueError):
+    """Raised when attempting to register a username that already exists."""
+
+
+def hash_password(password: str) -> str:
+    salt_hex = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        bytes.fromhex(salt_hex),
+        PBKDF2_ITERATIONS,
+    )
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt_hex}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        algo, iters_s, salt_hex, expected_hex = stored_hash.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        iters = int(iters_s)
+        dk = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt_hex),
+            iters,
+        )
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
+
+
+class UserDB:
+    """SQLite-backed user credential store for PocketNode."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path).expanduser().resolve()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute("PRAGMA synchronous=NORMAL;")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    last_login_at INTEGER
+                )
+                """
+            )
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
+        clean_user = username.strip()
+        if not USERNAME_RE.match(clean_user):
+            raise ValueError("Username must be 3–32 characters (letters, digits, ., _, -)")
+        if len(password) < 6:
+            raise ValueError("Password must be at least 6 characters")
+        if len(password) > 256:
+            raise ValueError("Password is too long")
+
+        reserved = {u.lower() for u in (reserved_usernames or set()) if u}
+        if clean_user.lower() in reserved:
+            raise DuplicateUserError("Username already exists")
+
+        pw_hash = hash_password(password)
+        now = int(time.time())
+        try:
+            with self._lock:
+                self._conn.execute(
+                    """
+                    INSERT INTO users (username, password_hash, created_at, last_login_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (clean_user, pw_hash, now, now),
+                )
+                self._conn.commit()
+        except sqlite3.IntegrityError as exc:
+            raise DuplicateUserError("Username already exists") from exc
+
+        return {"username": clean_user, "created_at": now}
+
+    def authenticate(self, username: str, password: str) -> str | None:
+        clean_user = username.strip()
+        if not clean_user or not password:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, username, password_hash FROM users WHERE username = ?",
+                (clean_user,),
+            ).fetchone()
+            if not row:
+                return None
+            if not verify_password(password, row["password_hash"]):
+                return None
+            self._conn.execute(
+                "UPDATE users SET last_login_at = ? WHERE id = ?",
+                (int(time.time()), row["id"]),
+            )
+            self._conn.commit()
+            return str(row["username"])
+
+    def exists(self, username: str) -> bool:
+        clean_user = username.strip()
+        if not clean_user:
+            return False
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM users WHERE username = ?",
+                (clean_user,),
+            ).fetchone()
+            return row is not None
+
+    def count(self) -> int:
+        with self._lock:
+            return int(self._conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])

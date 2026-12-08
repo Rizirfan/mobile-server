@@ -20,6 +20,7 @@ import threading
 import time
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from user_db import DuplicateUserError, UserDB
 from vector_db import VectorDB
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -104,6 +105,9 @@ PORT = int(os.environ.get("PORT", "8080"))
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
 VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
 VECTOR_DB = VectorDB(VECTOR_DB_PATH)
+AUTH_DB_PATH = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "users.db"))).expanduser().resolve()
+USER_DB = UserDB(AUTH_DB_PATH)
+ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip().lower() not in {"0", "false", "no", "off"}
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
@@ -132,7 +136,9 @@ def verify_session_token(token: str) -> str | None:
         f"{username}:{exp_str}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
-    if hmac.compare_digest(sig, expected) and hmac.compare_digest(username, MEDIA_USER):
+    if hmac.compare_digest(sig, expected) and (
+        hmac.compare_digest(username, MEDIA_USER) or USER_DB.exists(username)
+    ):
         return username
     return None
 
@@ -267,11 +273,14 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         return ""
 
-    def _is_authenticated(self) -> bool:
+    def _authenticated_user(self) -> str | None:
         token = self._extract_auth_token()
         if not token:
-            return False
-        return verify_session_token(token) is not None
+            return None
+        return verify_session_token(token)
+
+    def _is_authenticated(self) -> bool:
+        return self._authenticated_user() is not None
 
     def _require_auth_json(self) -> bool:
         if self._is_authenticated():
@@ -556,7 +565,15 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/auth/me":
-            self._send_json({"authenticated": self._is_authenticated(), "user": MEDIA_USER if self._is_authenticated() else None})
+            auth_user = self._authenticated_user()
+            self._send_json(
+                {
+                    "authenticated": auth_user is not None,
+                    "user": auth_user,
+                    "allow_registration": ALLOW_REGISTRATION,
+                    "registered_users": USER_DB.count(),
+                }
+            )
             return
 
         if route == "/api/media":
@@ -632,18 +649,58 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             except (ValueError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
                 return
-            user = str(data.get("username", ""))
+            user = str(data.get("username", "")).strip()
             pw = str(data.get("password", ""))
+            matched_user: str | None = None
             if hmac.compare_digest(user, MEDIA_USER) and hmac.compare_digest(pw, MEDIA_PASS):
-                token = make_session_token(user)
+                matched_user = MEDIA_USER
+            else:
+                matched_user = USER_DB.authenticate(user, pw)
+
+            if matched_user:
+                token = make_session_token(matched_user)
                 self._send_json(
-                    {"ok": True, "user": user, "token": token},
+                    {"ok": True, "user": matched_user, "token": token},
                     extra_headers={
                         "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
                     },
                 )
             else:
                 self._send_json({"error": "Invalid username or password"}, status=401)
+            return
+
+        if route == "/api/auth/register":
+            if not ALLOW_REGISTRATION:
+                self._send_json({"error": "New account registration is disabled on this server"}, status=403)
+                return
+            try:
+                data = self._read_json_body()
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            user = str(data.get("username", "")).strip()
+            pw = str(data.get("password", ""))
+            confirm = data.get("confirm_password")
+            if confirm is not None and pw != str(confirm):
+                self._send_json({"error": "Passwords do not match"}, status=400)
+                return
+            try:
+                created = USER_DB.register(user, pw, reserved_usernames={MEDIA_USER})
+            except DuplicateUserError as exc:
+                self._send_json({"error": str(exc)}, status=409)
+                return
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+
+            token = make_session_token(created["username"])
+            self._send_json(
+                {"ok": True, "user": created["username"], "token": token},
+                status=201,
+                extra_headers={
+                    "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                },
+            )
             return
 
         if route == "/api/auth/logout":
@@ -833,6 +890,7 @@ def main() -> None:
     print(f"Static root: {PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
     print(f"Vector DB:   {VECTOR_DB_PATH}", flush=True)
+    print(f"Auth DB:     {AUTH_DB_PATH}", flush=True)
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
@@ -840,6 +898,7 @@ def main() -> None:
     finally:
         server.server_close()
         VECTOR_DB.close()
+        USER_DB.close()
 
 
 if __name__ == "__main__":

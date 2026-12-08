@@ -24,7 +24,12 @@
         <a class="text-link" href="/">Home</a>
       </div>
 
-      <h1 class="auth-title">Sign in</h1>
+      <div class="auth-mode-tabs" id="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+        <button class="auth-mode-btn active" id="mode-signin" type="button" role="tab" aria-selected="true">Sign in</button>
+        <button class="auth-mode-btn" id="mode-register" type="button" role="tab" aria-selected="false">Register</button>
+      </div>
+
+      <h1 class="auth-title" id="auth-title">Sign in</h1>
       <p class="auth-target" id="auth-target"></p>
 
       <form id="login-form" class="auth-form">
@@ -53,6 +58,11 @@
           </div>
         </label>
 
+        <label id="confirm-field" hidden>
+          <span>Confirm Password</span>
+          <input class="input" type="password" id="login-confirm" autocomplete="new-password" />
+        </label>
+
         <p class="error-text" id="login-error" hidden></p>
         <button class="btn primary full-width" id="login-submit" type="submit">Sign in</button>
       </form>
@@ -63,14 +73,48 @@
   <script src="/api.js"></script>
   <script>
     const form = document.getElementById("login-form");
+    const modeTabs = document.getElementById("auth-mode-tabs");
+    const modeSigninBtn = document.getElementById("mode-signin");
+    const modeRegisterBtn = document.getElementById("mode-register");
+    const authTitle = document.getElementById("auth-title");
     const backendField = document.getElementById("backend-field");
     const backendInput = document.getElementById("login-backend");
     const userInput = document.getElementById("login-user");
     const passInput = document.getElementById("login-pass");
+    const confirmField = document.getElementById("confirm-field");
+    const confirmInput = document.getElementById("login-confirm");
     const toggleBtn = document.getElementById("toggle-pass");
     const submitBtn = document.getElementById("login-submit");
     const errEl = document.getElementById("login-error");
     const targetEl = document.getElementById("auth-target");
+
+    let authMode = "signin";
+
+    function setAuthMode(nextMode) {
+      authMode = nextMode === "register" ? "register" : "signin";
+      const isRegister = authMode === "register";
+      modeSigninBtn.classList.toggle("active", !isRegister);
+      modeRegisterBtn.classList.toggle("active", isRegister);
+      modeSigninBtn.setAttribute("aria-selected", String(!isRegister));
+      modeRegisterBtn.setAttribute("aria-selected", String(isRegister));
+
+      authTitle.textContent = isRegister ? "Create account" : "Sign in";
+      submitBtn.textContent = isRegister ? "Create account" : "Sign in";
+      confirmField.hidden = !isRegister;
+      confirmInput.required = isRegister;
+      passInput.autocomplete = isRegister ? "new-password" : "current-password";
+      errEl.hidden = true;
+
+      if (isRegister && userInput.value.trim() === "admin") {
+        userInput.value = "";
+        userInput.focus();
+      } else if (!isRegister && !userInput.value.trim()) {
+        userInput.value = "admin";
+      }
+    }
+
+    modeSigninBtn.addEventListener("click", () => setAuthMode("signin"));
+    modeRegisterBtn.addEventListener("click", () => setAuthMode("register"));
 
     const isLikelyStaticHost = !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(
       window.location.hostname
@@ -88,7 +132,7 @@
         });
       } else if (isLikelyStaticHost) {
         backendField.hidden = false;
-        targetEl.textContent = "Enter your mobile backend URL (from ./start.sh on your phone) to sign in.";
+        targetEl.textContent = "Enter your mobile backend URL (from ./start.sh on your phone) to continue.";
       } else {
         backendField.hidden = true;
         targetEl.innerHTML = `Backend: <span>Same-origin</span> · <button class="inline-link-btn" id="change-backend-btn" type="button">Use remote</button>`;
@@ -107,6 +151,10 @@
         const res = await PocketAPI.apiFetch("/api/auth/me");
         if (res.ok) {
           const data = await res.json();
+          if (data.allow_registration === false) {
+            modeTabs.hidden = true;
+            setAuthMode("signin");
+          }
           if (data.authenticated) {
             window.location.replace("/vault.html");
           }
@@ -119,6 +167,7 @@
     toggleBtn.addEventListener("click", () => {
       const isHidden = passInput.type === "password";
       passInput.type = isHidden ? "text" : "password";
+      confirmInput.type = isHidden ? "text" : "password";
       toggleBtn.textContent = isHidden ? "Hide" : "Show";
     });
 
@@ -146,18 +195,39 @@
         }
       }
 
+      const username = userInput.value.trim();
+      const password = passInput.value;
+      const isRegister = authMode === "register";
+
+      if (isRegister) {
+        if (password.length < 6) {
+          errEl.textContent = "Password must be at least 6 characters.";
+          errEl.hidden = false;
+          passInput.focus();
+          return;
+        }
+        if (password !== confirmInput.value) {
+          errEl.textContent = "Passwords do not match.";
+          errEl.hidden = false;
+          confirmInput.focus();
+          return;
+        }
+      }
+
       const activeBackend = PocketAPI.getBackendUrl();
       submitBtn.disabled = true;
-      submitBtn.textContent = "Signing in…";
+      submitBtn.textContent = isRegister ? "Creating account…" : "Signing in…";
 
       try {
-        const res = await PocketAPI.apiFetch("/api/auth/login", {
+        const endpoint = isRegister ? "/api/auth/register" : "/api/auth/login";
+        const body = isRegister
+          ? { username, password, confirm_password: confirmInput.value }
+          : { username, password };
+
+        const res = await PocketAPI.apiFetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: userInput.value.trim(),
-            password: passInput.value,
-          }),
+          body: JSON.stringify(body),
         });
         const contentType = res.headers.get("content-type") || "";
         const data = contentType.includes("application/json")
@@ -170,7 +240,7 @@
           window.location.replace("/vault.html");
           return;
         }
-        errEl.textContent = data.error || "Invalid credentials or backend not connected";
+        errEl.textContent = data.error || (isRegister ? "Registration failed" : "Invalid credentials or backend not connected");
         errEl.hidden = false;
       } catch {
         errEl.textContent = activeBackend
@@ -179,7 +249,7 @@
         errEl.hidden = false;
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = "Sign in";
+        submitBtn.textContent = isRegister ? "Create account" : "Sign in";
       }
     });
   </script>
