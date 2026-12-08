@@ -26,7 +26,7 @@
           <span class="dot" id="status-dot"></span>
           <span id="status-text">Checking</span>
         </span>
-        <a class="btn primary small" href="/vault">Vault</a>
+        <a class="btn primary small" href="/vault.html">Vault</a>
       </div>
     </header>
   </div>
@@ -39,9 +39,28 @@
           <p class="home-sub">Movies, photos, and file storage.</p>
         </div>
         <div class="actions">
-          <a class="btn primary" href="/vault">Open Vault</a>
-          <a class="btn secondary" href="/api/status" target="_blank" rel="noopener">Status JSON</a>
+          <a class="btn primary" href="/vault.html">Open Vault</a>
+          <a class="btn secondary" id="status-json-link" href="/api/status" target="_blank" rel="noopener">Status JSON</a>
         </div>
+      </div>
+
+      <div class="backend-bar">
+        <form class="backend-form" id="backend-form">
+          <label class="backend-label" for="backend-url-input">Mobile Backend URL</label>
+          <div class="backend-input-row">
+            <input
+              class="input"
+              type="text"
+              id="backend-url-input"
+              placeholder="https://your-phone.ngrok-free.dev or http://192.168.0.x:8080"
+              autocomplete="url"
+              spellcheck="false"
+            />
+            <button class="btn primary small" type="submit">Connect</button>
+            <button class="btn secondary small" id="backend-reset" type="button" hidden>Reset</button>
+          </div>
+        </form>
+        <p class="backend-hint" id="backend-hint">Checking connection…</p>
       </div>
 
       <div class="telemetry-rows home-metrics" aria-label="Server telemetry">
@@ -78,7 +97,16 @@
     </section>
   </main>
 
+  <script src="/config.js"></script>
+  <script src="/api.js"></script>
   <script>
+    const backendForm = document.getElementById("backend-form");
+    const backendInput = document.getElementById("backend-url-input");
+    const backendReset = document.getElementById("backend-reset");
+    const backendHint = document.getElementById("backend-hint");
+    const statusJsonLink = document.getElementById("status-json-link");
+    let pollTimer = null;
+
     function formatUptime(seconds) {
       const d = Math.floor(seconds / 86400);
       const h = Math.floor((seconds % 86400) / 3600);
@@ -90,18 +118,41 @@
       return `${s}s`;
     }
 
+    function syncBackendUi() {
+      const current = PocketAPI.getBackendUrl();
+      backendInput.value = current;
+      backendReset.hidden = !PocketAPI.hasCustomBackendUrl();
+      statusJsonLink.href = PocketAPI.apiUrl("/api/status");
+    }
+
+    function schedulePoll(ms) {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(refreshStatus, ms);
+    }
+
     async function refreshStatus() {
       const badge = document.getElementById("status-badge");
       const statusText = document.getElementById("status-text");
       const dot = document.getElementById("status-dot");
+      const target = PocketAPI.getBackendUrl();
+
       try {
-        const res = await fetch("/api/status", { cache: "no-store" });
-        if (!res.ok) throw new Error("Non-200 status");
+        const res = await PocketAPI.apiFetch("/api/status");
+        const contentType = res.headers.get("content-type") || "";
+        if (!res.ok || !contentType.includes("application/json")) {
+          throw new Error("Backend unavailable");
+        }
         const data = await res.json();
+        if (data.status !== "online") {
+          throw new Error("Invalid status payload");
+        }
 
         badge.classList.add("online");
         dot.classList.add("online");
         statusText.textContent = "Online";
+        backendHint.textContent = target
+          ? `Connected to mobile backend: ${target}`
+          : "Connected to local same-origin backend.";
 
         document.getElementById("metric-status").textContent = data.status;
         document.getElementById("metric-uptime").textContent = formatUptime(data.uptime_seconds);
@@ -112,16 +163,47 @@
         document.getElementById("metric-port").textContent = data.port;
         document.getElementById("metric-version").textContent = data.version || "dev";
         document.getElementById("last-updated").textContent = new Date().toLocaleTimeString();
+        schedulePoll(10000);
       } catch {
         badge.classList.remove("online");
         dot.classList.remove("online");
         statusText.textContent = "Offline";
         document.getElementById("metric-status").textContent = "offline";
+        if (target) {
+          backendHint.textContent = `Waiting for mobile backend (${target})… Start ./start.sh and your tunnel on your phone.`;
+        } else {
+          backendHint.textContent = "Frontend ready. Enter your mobile backend URL above, or start the server on your phone.";
+        }
+        schedulePoll(4000);
       }
     }
 
+    backendForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const raw = backendInput.value.trim();
+      if (!raw) {
+        PocketAPI.clearBackendUrl();
+        syncBackendUi();
+        refreshStatus();
+        return;
+      }
+      try {
+        PocketAPI.setBackendUrl(raw);
+        syncBackendUi();
+        refreshStatus();
+      } catch (err) {
+        backendHint.textContent = err.message || "Invalid backend URL";
+      }
+    });
+
+    backendReset.addEventListener("click", () => {
+      PocketAPI.clearBackendUrl();
+      syncBackendUi();
+      refreshStatus();
+    });
+
+    syncBackendUi();
     refreshStatus();
-    setInterval(refreshStatus, 10000);
   </script>
 </body>
 </html>

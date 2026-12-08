@@ -25,6 +25,7 @@
       </div>
 
       <h1 class="auth-title">Sign in</h1>
+      <p class="auth-target" id="auth-target"></p>
 
       <form id="login-form" class="auth-form">
         <label>
@@ -46,6 +47,8 @@
     </div>
   </main>
 
+  <script src="/config.js"></script>
+  <script src="/api.js"></script>
   <script>
     const form = document.getElementById("login-form");
     const userInput = document.getElementById("login-user");
@@ -53,6 +56,26 @@
     const toggleBtn = document.getElementById("toggle-pass");
     const submitBtn = document.getElementById("login-submit");
     const errEl = document.getElementById("login-error");
+    const targetEl = document.getElementById("auth-target");
+
+    const backendUrl = PocketAPI.getBackendUrl();
+    targetEl.innerHTML = backendUrl
+      ? `Backend: <code>${backendUrl.replace(/</g, "&lt;")}</code> · <a class="text-link" href="/">Change</a>`
+      : `Backend: <span>Same-origin</span> · <a class="text-link" href="/">Configure remote</a>`;
+
+    (async () => {
+      try {
+        const res = await PocketAPI.apiFetch("/api/auth/me");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.authenticated) {
+            window.location.replace("/vault.html");
+          }
+        }
+      } catch {
+        // Ignore until user submits
+      }
+    })();
 
     toggleBtn.addEventListener("click", () => {
       const isHidden = passInput.type === "password";
@@ -67,7 +90,7 @@
       submitBtn.textContent = "Signing in…";
 
       try {
-        const res = await fetch("/api/auth/login", {
+        const res = await PocketAPI.apiFetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -75,15 +98,23 @@
             password: passInput.value,
           }),
         });
-        if (res.ok) {
-          window.location.replace("/vault");
+        const contentType = res.headers.get("content-type") || "";
+        const data = contentType.includes("application/json")
+          ? await res.json().catch(() => ({}))
+          : {};
+        if (res.ok && data.ok) {
+          if (data.token) {
+            PocketAPI.setToken(data.token);
+          }
+          window.location.replace("/vault.html");
           return;
         }
-        const data = await res.json().catch(() => ({}));
-        errEl.textContent = data.error || "Invalid credentials";
+        errEl.textContent = data.error || "Invalid credentials or backend not connected";
         errEl.hidden = false;
       } catch {
-        errEl.textContent = "Connection error";
+        errEl.textContent = backendUrl
+          ? "Cannot reach mobile backend — make sure ./start.sh and your tunnel are running."
+          : "Connection error — configure your mobile backend URL on the Home page.";
         errEl.hidden = false;
       } finally {
         submitBtn.disabled = false;

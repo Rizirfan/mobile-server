@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: pocketnode-frontend
+    runtime: static
+    buildCommand: |
+      if [ -n "${BACKEND_URL:-}" ]; then
+        if command -v python3 >/dev/null 2>&1; then
+          python3 -c 'import json, os; print("window.POCKETNODE_CONFIG = " + json.dumps({"BACKEND_URL": os.environ["BACKEND_URL"].strip()}) + ";")' > public/config.js
+        else
+          printf 'window.POCKETNODE_CONFIG = { BACKEND_URL: "%s" };\n' "$BACKEND_URL" > public/config.js
+        fi
+      fi
+    staticPublishPath: ./public
+    envVars:
+      - key: BACKEND_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /login
+        destination: /login.html
+      - type: rewrite
+        source: /vault
+        destination: /vault.html

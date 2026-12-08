@@ -101,6 +101,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
+CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
 
 
 def make_session_token(username: str) -> str:
@@ -166,10 +167,37 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
 
+    def _cors_origin(self) -> str | None:
+        origin = self.headers.get("Origin", "").strip()
+        if "*" in CORS_ORIGINS:
+            return origin or "*"
+        if origin and origin in CORS_ORIGINS:
+            return origin
+        return None
+
+    def _send_cors_headers(self) -> None:
+        allowed_origin = self._cors_origin()
+        if not allowed_origin:
+            return
+        self.send_header("Access-Control-Allow-Origin", allowed_origin)
+        if allowed_origin != "*":
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization, Range, ngrok-skip-browser-warning",
+        )
+        self.send_header(
+            "Access-Control-Expose-Headers",
+            "Content-Range, Content-Length, Accept-Ranges, Content-Disposition",
+        )
+
     def end_headers(self) -> None:
         path_only = urlparse(self.path).path
         if path_only in {"/", "/vault", "/vault/", "/login", "/login/"} or path_only.endswith((".html", ".css", ".js")):
             self.send_header("Cache-Control", "no-cache")
+        self._send_cors_headers()
         super().end_headers()
 
     def _redirect(self, location: str) -> None:
@@ -209,16 +237,36 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
-    def _is_authenticated(self) -> bool:
+    def _extract_auth_token(self) -> str:
+        auth_header = self.headers.get("Authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+            if token:
+                return token
+
+        query = parse_qs(urlparse(self.path).query)
+        query_token = query.get("token", [""])[0].strip()
+        if query_token:
+            return query_token
+
         cookie_header = self.headers.get("Cookie", "")
-        if not cookie_header:
+        if cookie_header:
+            cookies = SimpleCookie()
+            try:
+                cookies.load(cookie_header)
+            except Exception:
+                return ""
+            morsel = cookies.get(AUTH_COOKIE)
+            if morsel and morsel.value:
+                return morsel.value
+
+        return ""
+
+    def _is_authenticated(self) -> bool:
+        token = self._extract_auth_token()
+        if not token:
             return False
-        cookies = SimpleCookie()
-        cookies.load(cookie_header)
-        morsel = cookies.get(AUTH_COOKIE)
-        if not morsel:
-            return False
-        return verify_session_token(morsel.value) is not None
+        return verify_session_token(token) is not None
 
     def _require_auth_json(self) -> bool:
         if self._is_authenticated():
@@ -454,6 +502,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             }
         )
 
+    def do_OPTIONS(self) -> None:
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_HEAD(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path.startswith("/media/"):
@@ -560,7 +614,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if hmac.compare_digest(user, MEDIA_USER) and hmac.compare_digest(pw, MEDIA_PASS):
                 token = make_session_token(user)
                 self._send_json(
-                    {"ok": True, "user": user},
+                    {"ok": True, "user": user, "token": token},
                     extra_headers={
                         "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
                     },

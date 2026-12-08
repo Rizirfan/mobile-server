@@ -95,7 +95,9 @@
 
       const dlEl = document.createElement("a");
       dlEl.className = "btn primary small";
-      dlEl.href = `${file.url}?download=1`;
+      dlEl.href =
+        file.downloadUrl ||
+        (window.PocketAPI ? window.PocketAPI.mediaUrl(file.url, { download: "1" }) : `${file.url}?download=1`);
       dlEl.setAttribute("download", "");
       dlEl.textContent = "Download";
 
@@ -403,7 +405,9 @@
       if (!triedTranscode && capabilities.ffmpeg) {
         triedTranscode = true;
         flashHint("Transcoding…");
-        video.src = file.url.replace(/^\/media\//, "/stream/");
+        video.src = window.PocketAPI
+          ? window.PocketAPI.transcodeUrl(file.url)
+          : file.url.replace(/^\/media\//, "/stream/");
         video.load();
         video.play().catch(() => {});
         return;

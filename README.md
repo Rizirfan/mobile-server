@@ -13,7 +13,15 @@ A lightweight, zero-dependency landing page and private **Media Vault** designed
   - Chunked streaming file uploads directly to phone storage (low RAM usage)
   - Folder creation, deletion, and phone disk-usage meter
 
-## Setup on Termux (Phone)
+## Architecture: Render Frontend + Mobile Backend
+
+You can host the static UI (`public/`) on **Render** and run the Python backend (`server.py`) on your **Android phone in Termux**:
+
+### 1. Deploy the Frontend on Render
+- Push this repo to GitHub and create a **Static Site** (or Blueprint using `render.yaml`) on Render with **Publish Directory** set to `public` (no build command needed unless you want to prefill `BACKEND_URL`).
+- Optional: set `BACKEND_URL` in Render's environment variables (e.g. `https://your-phone.ngrok-free.dev`) if you have a fixed tunnel domain, **or** leave it blank and paste your mobile backend URL right on the Render home page (or open `https://your-app.onrender.com/?backend=https://your-tunnel-url`).
+
+### 2. Start the Backend on Mobile (Termux)
 
 1. **Grant Termux access to Android shared storage** (run once on the phone and tap **Allow**):
    ```bash
@@ -40,9 +48,15 @@ A lightweight, zero-dependency landing page and private **Media Vault** designed
    ./start.sh
    ```
 
-5. **Expose via ngrok** (in a second `tmux` window):
+5. **Expose via ngrok or Cloudflare Tunnel** (in a second `tmux` window):
    ```bash
    termux-chroot ngrok http --url=<your-domain>.ngrok-free.dev 8080
    ```
+   Or using Cloudflare Quick Tunnel (no account required):
+   ```bash
+   cloudflared tunnel --url http://localhost:8080
+   ```
+   Paste the resulting `https://...` URL into the **Mobile Backend URL** box on your Render frontend. Once `./start.sh` is running on the phone, Render automatically flips to **Online**.
+   *(Optional)* Set `CORS_ORIGINS=https://your-app.onrender.com` in `.env` on your phone to restrict cross-origin access to your Render site only.
 
 > **Tip for big movies:** For full-speed, zero-data-cap streaming at home, open `http://192.168.0.6:8080/vault` on your local Wi-Fi. Free ngrok plans have monthly bandwidth limits.

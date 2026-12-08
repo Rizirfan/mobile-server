@@ -142,9 +142,15 @@ function applyViewMode() {
 async function loadDirectory() {
   const params = new URLSearchParams({ dir: state.dir, kind: state.kind });
   try {
-    const res = await fetch(`/api/media?${params.toString()}`, { cache: "no-store" });
+    const res = await PocketAPI.apiFetch(`/api/media?${params.toString()}`);
     if (res.status === 401) {
-      window.location.replace("/login");
+      PocketAPI.clearToken();
+      window.location.replace("/login.html");
+      return;
+    }
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      showToast("Mobile backend not configured or unreachable", "error");
       return;
     }
     const data = await res.json();
@@ -313,7 +319,7 @@ function renderGrid(folders, files) {
     thumb.className = "media-thumb";
     if (file.kind === "image") {
       const img = document.createElement("img");
-      img.src = file.url;
+      img.src = PocketAPI.mediaUrl(file.url);
       img.alt = file.name;
       img.loading = "lazy";
       thumb.appendChild(img);
@@ -342,7 +348,7 @@ function renderGrid(folders, files) {
 
     const dl = document.createElement("a");
     dl.className = "btn secondary small";
-    dl.href = `${file.url}?download=1`;
+    dl.href = PocketAPI.mediaUrl(file.url, { download: "1" });
     dl.textContent = "Save";
 
     const delBtn = document.createElement("button");
@@ -375,22 +381,29 @@ function openPreviewAt(index) {
   state.previewIndex = index;
   const file = state.visibleFiles[index];
 
+  const mediaSrc = PocketAPI.mediaUrl(file.url);
+  const downloadSrc = PocketAPI.mediaUrl(file.url, { download: "1" });
+
   els.modalTitle.textContent = file.name;
-  els.modalDownload.href = `${file.url}?download=1`;
+  els.modalDownload.href = downloadSrc;
   els.modalPrev.disabled = index === 0;
   els.modalNext.disabled = index === state.visibleFiles.length - 1;
   els.modalBody.innerHTML = "";
 
   if (file.kind === "image") {
     const img = document.createElement("img");
-    img.src = file.url;
+    img.src = mediaSrc;
     img.alt = file.name;
     els.modalBody.appendChild(img);
   } else if (file.kind === "video") {
-    state.activePlayer = window.PocketPlayer.createVideoPlayer(els.modalBody, file, state.capabilities);
+    state.activePlayer = window.PocketPlayer.createVideoPlayer(
+      els.modalBody,
+      { ...file, url: mediaSrc, downloadUrl: downloadSrc },
+      state.capabilities
+    );
   } else if (file.kind === "audio") {
     const audio = document.createElement("audio");
-    audio.src = file.url;
+    audio.src = mediaSrc;
     audio.controls = true;
     audio.autoplay = true;
     els.modalBody.appendChild(audio);
@@ -427,11 +440,16 @@ async function confirmDelete() {
   const { path, name } = state.pendingDelete;
   els.deleteConfirm.disabled = true;
   try {
-    const res = await fetch("/api/media/delete", {
+    const res = await PocketAPI.apiFetch("/api/media/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
     });
+    if (res.status === 401) {
+      PocketAPI.clearToken();
+      window.location.replace("/login.html");
+      return;
+    }
     if (res.ok) {
       closeDeleteModal();
       showToast(`Deleted "${name}"`, "success");
@@ -450,7 +468,11 @@ function uploadSingleFile(file, index, total) {
     const xhr = new XMLHttpRequest();
     state.activeXhr = xhr;
     const params = new URLSearchParams({ dir: state.dir, name: file.name });
-    xhr.open("POST", `/api/media/upload?${params.toString()}`);
+    xhr.open("POST", PocketAPI.apiUrl(`/api/media/upload?${params.toString()}`));
+    xhr.withCredentials = !PocketAPI.getBackendUrl();
+    for (const [k, v] of Object.entries(PocketAPI.authHeaders())) {
+      xhr.setRequestHeader(k, v);
+    }
 
     xhr.upload.addEventListener("progress", (e) => {
       if (!e.lengthComputable) return;
@@ -462,6 +484,12 @@ function uploadSingleFile(file, index, total) {
 
     xhr.addEventListener("load", () => {
       state.activeXhr = null;
+      if (xhr.status === 401) {
+        PocketAPI.clearToken();
+        window.location.replace("/login.html");
+        reject(new Error("Authentication required"));
+        return;
+      }
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
@@ -517,8 +545,13 @@ els.sidebarClose.addEventListener("click", closeSidebar);
 els.sidebarBackdrop.addEventListener("click", closeSidebar);
 
 els.logoutBtn.addEventListener("click", async () => {
-  await fetch("/api/auth/logout", { method: "POST" });
-  window.location.replace("/login");
+  try {
+    await PocketAPI.apiFetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // Ignore network error during logout
+  }
+  PocketAPI.clearToken();
+  window.location.replace("/login.html");
 });
 
 els.refreshBtn.addEventListener("click", () => loadDirectory());
@@ -541,11 +574,16 @@ els.mkdirForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = els.mkdirInput.value.trim();
   if (!name) return;
-  const res = await fetch("/api/media/mkdir", {
+  const res = await PocketAPI.apiFetch("/api/media/mkdir", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ dir: state.dir, name }),
   });
+  if (res.status === 401) {
+    PocketAPI.clearToken();
+    window.location.replace("/login.html");
+    return;
+  }
   if (res.ok) {
     closeMkdirModal();
     showToast(`Created folder "${name}"`, "success");
