@@ -483,6 +483,16 @@ function stopActiveMedia() {
   });
 }
 
+function playNextPlayable(currentIndex, expectedKind) {
+  for (let i = currentIndex + 1; i < state.visibleFiles.length; i++) {
+    const candidate = state.visibleFiles[i];
+    if (candidate && candidate.kind === expectedKind) {
+      openPreviewAt(i);
+      return;
+    }
+  }
+}
+
 function openPreviewAt(index) {
   if (index < 0 || index >= state.visibleFiles.length) return;
   stopActiveMedia();
@@ -507,14 +517,15 @@ function openPreviewAt(index) {
     state.activePlayer = window.PocketPlayer.createVideoPlayer(
       els.modalBody,
       { ...file, url: mediaSrc, downloadUrl: downloadSrc },
-      state.capabilities
+      state.capabilities,
+      { onEnded: () => playNextPlayable(index, "video") }
     );
   } else if (file.kind === "audio") {
-    const audio = document.createElement("audio");
-    audio.src = mediaSrc;
-    audio.controls = true;
-    audio.autoplay = true;
-    els.modalBody.appendChild(audio);
+    state.activePlayer = window.PocketPlayer.createAudioPlayer(
+      els.modalBody,
+      { ...file, url: mediaSrc, downloadUrl: downloadSrc },
+      { onEnded: () => playNextPlayable(index, "audio") }
+    );
   } else {
     const p = document.createElement("p");
     p.textContent = "Preview not available for this file type. Use Save to download it.";
