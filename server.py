@@ -92,6 +92,11 @@ def ensure_auth_config() -> tuple[str, str, str]:
             f"MEDIA_USER={user}\nMEDIA_PASS={password}\nSESSION_SECRET={secret}\n",
             encoding="utf-8",
         )
+        if os.name == "posix":
+            try:
+                os.chmod(ENV_FILE, 0o600)
+            except OSError:
+                pass
         print(f"[PocketNode] Generated credentials in {ENV_FILE.name}: user={user} pass={password}")
     elif generated:
         print(f"[PocketNode] Temporary session password (set MEDIA_PASS in .env to persist): {password}")
@@ -124,6 +129,10 @@ EDITABLE_TEXT_EXTS = {
     ".env", ".srt", ".vtt", ".sql",
 }
 MAX_EDIT_BYTES = 1024 * 1024
+MAX_UPLOAD_BYTES = max(1, int(os.environ.get("MAX_UPLOAD_MB", "2048"))) * 1024 * 1024
+ACTIVE_CONTENT_EXTS = {
+    ".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".swf", ".mhtml",
+}
 VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
 VECTOR_DB = VectorDB(VECTOR_DB_PATH)
 AUTH_DB_PATH = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "users.db"))).expanduser().resolve()
@@ -134,39 +143,128 @@ AUTH_COOKIE = "pn_session"
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
 
 
+class AuthRateLimiter:
+    """Thread-safe sliding-window rate limiter against login/register brute force."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._ip_events: dict[str, list[float]] = {}
+        self._reg_events: dict[str, list[float]] = {}
+        self._failed_logins: dict[tuple[str, str], list[float]] = {}
+
+    @staticmethod
+    def _prune(events: list[float], cutoff: float) -> list[float]:
+        return [ts for ts in events if ts >= cutoff]
+
+    def check_auth_ip(self, ip: str, window_s: int = 300, limit: int = 25) -> int:
+        now = time.monotonic()
+        with self._lock:
+            recent = self._prune(self._ip_events.get(ip, []), now - window_s)
+            if len(recent) >= limit:
+                self._ip_events[ip] = recent
+                return max(1, int(recent[0] + window_s - now))
+            recent.append(now)
+            self._ip_events[ip] = recent
+            return 0
+
+    def check_login_target(self, ip: str, username: str, window_s: int = 300, limit: int = 5) -> int:
+        now = time.monotonic()
+        key = (ip, username.lower())
+        with self._lock:
+            recent = self._prune(self._failed_logins.get(key, []), now - window_s)
+            self._failed_logins[key] = recent
+            if len(recent) >= limit:
+                return max(1, int(recent[0] + window_s - now))
+            return 0
+
+    def record_login_failure(self, ip: str, username: str, window_s: int = 300) -> None:
+        now = time.monotonic()
+        key = (ip, username.lower())
+        with self._lock:
+            recent = self._prune(self._failed_logins.get(key, []), now - window_s)
+            recent.append(now)
+            self._failed_logins[key] = recent
+
+    def clear_login_failures(self, ip: str, username: str) -> None:
+        with self._lock:
+            self._failed_logins.pop((ip, username.lower()), None)
+
+    def check_register_ip(self, ip: str, window_s: int = 900, limit: int = 5) -> int:
+        now = time.monotonic()
+        with self._lock:
+            recent = self._prune(self._reg_events.get(ip, []), now - window_s)
+            if len(recent) >= limit:
+                self._reg_events[ip] = recent
+                return max(1, int(recent[0] + window_s - now))
+            recent.append(now)
+            self._reg_events[ip] = recent
+            return 0
+
+
+AUTH_LIMITER = AuthRateLimiter()
+
+
+def token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def make_session_token(username: str) -> str:
     exp = int(time.time()) + 7 * 86400
-    payload = f"{username}:{exp}"
+    ver = 1 if hmac.compare_digest(username, MEDIA_USER) else USER_DB.get_token_version(username)
+    jti = secrets.token_hex(8)
+    payload = f"{username}:{exp}:{ver}:{jti}"
     sig = hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}:{sig}"
 
 
+def parse_session_exp(token: str) -> int:
+    parts = token.split(":")
+    if len(parts) not in {3, 5}:
+        return 0
+    try:
+        return int(parts[1])
+    except ValueError:
+        return 0
+
+
 def verify_session_token(token: str) -> str | None:
     parts = token.split(":")
-    if len(parts) != 3:
+    if len(parts) != 5:
         return None
-    username, exp_str, sig = parts
+    username, exp_str, ver_str, jti, sig = parts
     try:
         exp = int(exp_str)
+        ver = int(ver_str)
     except ValueError:
         return None
-    if exp < time.time():
+    if exp < time.time() or not jti:
         return None
     expected = hmac.new(
         SESSION_SECRET.encode("utf-8"),
-        f"{username}:{exp_str}".encode("utf-8"),
+        f"{username}:{exp_str}:{ver_str}:{jti}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
-    if hmac.compare_digest(sig, expected) and (
-        hmac.compare_digest(username, MEDIA_USER) or USER_DB.exists(username)
-    ):
+    if not hmac.compare_digest(sig, expected):
+        return None
+    if USER_DB.is_token_revoked(token_digest(token)):
+        return None
+    if hmac.compare_digest(username, MEDIA_USER):
+        return username if ver == 1 else None
+    if USER_DB.exists(username) and USER_DB.get_token_version(username) == ver:
         return username
     return None
 
 
-def safe_scoped_path(root: Path, rel_path: str) -> Path:
-    """Resolve a relative path inside root, rejecting path traversal."""
-    cleaned = unquote(rel_path).lstrip("/").replace("\\", "/")
+def safe_scoped_path(root: Path, rel_path: str, *, block_hidden: bool = False) -> Path:
+    """Resolve a relative path inside root, rejecting path traversal and unsafe chars."""
+    raw = unquote(rel_path)
+    if "\x00" in raw or any(ord(ch) < 32 for ch in raw):
+        raise PermissionError("Invalid characters in path")
+    cleaned = raw.lstrip("/").replace("\\", "/")
+    if ":" in cleaned.split("/", 1)[0]:
+        raise PermissionError("Invalid path prefix")
+    if block_hidden and any(part.startswith(".") for part in Path(cleaned).parts):
+        raise PermissionError("Hidden files and folders are restricted")
     candidate = (root / cleaned).resolve()
     if candidate != root and root not in candidate.parents:
         raise PermissionError("Path outside allowed root")
@@ -174,8 +272,8 @@ def safe_scoped_path(root: Path, rel_path: str) -> Path:
 
 
 def safe_media_path(rel_path: str) -> Path:
-    """Resolve a relative path inside MEDIA_ROOT, rejecting path traversal."""
-    return safe_scoped_path(MEDIA_ROOT, rel_path)
+    """Resolve a relative path inside MEDIA_ROOT, rejecting traversal and hidden paths."""
+    return safe_scoped_path(MEDIA_ROOT, rel_path, block_hidden=True)
 
 
 def admin_root_for_scope(scope: str) -> Path:
@@ -248,10 +346,17 @@ def summarize_media_vault() -> dict:
     return counts
 
 
-def sanitize_filename(name: str) -> str:
-    base = Path(name).name.strip()
-    if not base or base in {".", ".."}:
+def sanitize_filename(name: str, *, allow_hidden: bool = False) -> str:
+    raw = str(name or "")
+    if "\x00" in raw or any(ord(ch) < 32 for ch in raw):
+        raise ValueError("Invalid characters in filename")
+    if "/" in raw or "\\" in raw:
+        raise ValueError("Filename cannot contain path separators")
+    base = Path(raw).name.strip()
+    if not base or base in {".", ".."} or len(base) > 200 or ":" in base:
         raise ValueError("Invalid filename")
+    if not allow_hidden and base.startswith("."):
+        raise ValueError("Hidden dotfiles are not allowed")
     return base
 
 
@@ -271,10 +376,35 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
 
+    def setup(self) -> None:
+        super().setup()
+        try:
+            self.connection.settimeout(45)
+        except OSError:
+            pass
+
+    def _client_ip(self) -> str:
+        peer = self.client_address[0] if self.client_address else "unknown"
+        if peer in {"127.0.0.1", "::1"}:
+            cf_ip = self.headers.get("CF-Connecting-IP", "").strip()
+            if cf_ip:
+                return cf_ip[:64]
+            xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if xff:
+                return xff[:64]
+        return peer
+
+    def _is_https_request(self) -> bool:
+        proto = self.headers.get("X-Forwarded-Proto", "").strip().lower()
+        if proto == "https":
+            return True
+        cf_vis = self.headers.get("CF-Visitor", "").lower()
+        return '"https"' in cf_vis
+
     def _cors_origin(self) -> str | None:
         origin = self.headers.get("Origin", "").strip()
         if "*" in CORS_ORIGINS:
-            return origin or "*"
+            return "*"
         if origin and origin in CORS_ORIGINS:
             return origin
         return None
@@ -297,10 +427,42 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             "Content-Range, Content-Length, Accept-Ranges, Content-Disposition",
         )
 
+    def _send_security_headers(self, path_only: str) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        )
+        is_html_doc = (
+            not path_only.startswith(("/media/", "/stream/", "/api/"))
+            and (
+                path_only in {"/", "/vault", "/vault/", "/login", "/login/", "/admin", "/admin/", "/admin-root", "/admin-root/", "/admin-login", "/admin-login/"}
+                or path_only.endswith(".html")
+            )
+        )
+        if is_html_doc:
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob: https: http:; "
+                "media-src 'self' blob: https: http:; "
+                "connect-src 'self' https: http:; "
+                "object-src 'none'; "
+                "frame-ancestors 'none'; "
+                "base-uri 'self'; "
+                "form-action 'self'",
+            )
+
     def end_headers(self) -> None:
         path_only = urlparse(self.path).path
-        if path_only in {"/", "/vault", "/vault/", "/login", "/login/"} or path_only.endswith((".html", ".css", ".js")):
+        if path_only in {"/", "/vault", "/vault/", "/login", "/login/", "/admin", "/admin/", "/admin-root", "/admin-root/", "/admin-login", "/admin-login/"} or path_only.endswith((".html", ".css", ".js")):
             self.send_header("Cache-Control", "no-cache")
+        self._send_security_headers(path_only)
         self._send_cors_headers()
         super().end_headers()
 
@@ -439,13 +601,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             status_code = HTTPStatus.PARTIAL_CONTENT
 
         content_length = (end - start + 1) if file_size > 0 else 0
+        is_active_content = file_path.suffix.lower() in ACTIVE_CONTENT_EXTS
         self.send_response(status_code)
-        self.send_header("Content-Type", mime_type)
+        self.send_header("Content-Type", "application/octet-stream" if is_active_content else mime_type)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(content_length))
         if status_code == HTTPStatus.PARTIAL_CONTENT:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-        if download:
+        if is_active_content:
+            self.send_header("Content-Security-Policy", "sandbox")
+        if download or is_active_content:
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(file_path.name)}")
         self.end_headers()
 
@@ -666,6 +831,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/status":
+            if not self._is_authenticated():
+                self._send_json({"status": "online"})
+                return
             usage = shutil.disk_usage(MEDIA_ROOT)
             self._send_json(
                 {
@@ -684,15 +852,15 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         if route == "/api/auth/me":
             auth_user = self._authenticated_user()
-            self._send_json(
-                {
-                    "authenticated": auth_user is not None,
-                    "user": auth_user,
-                    "role": user_role(auth_user) if auth_user else None,
-                    "allow_registration": ALLOW_REGISTRATION,
-                    "registered_users": USER_DB.count(),
-                }
-            )
+            payload = {
+                "authenticated": auth_user is not None,
+                "user": auth_user,
+                "role": user_role(auth_user) if auth_user else None,
+                "allow_registration": ALLOW_REGISTRATION,
+            }
+            if auth_user is not None:
+                payload["registered_users"] = USER_DB.count()
+            self._send_json(payload)
             return
 
         if route == "/api/admin/overview":
@@ -879,13 +1047,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/vectors/stats":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             self._send_json(VECTOR_DB.stats())
             return
 
         if route == "/api/vectors/list":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             kind = query.get("kind", ["all"])[0]
             try:
@@ -966,6 +1134,15 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         if route == "/api/auth/login":
+            client_ip = self._client_ip()
+            ip_wait = AUTH_LIMITER.check_auth_ip(client_ip)
+            if ip_wait > 0:
+                self._send_json(
+                    {"error": f"Too many authentication attempts. Try again in {ip_wait}s."},
+                    status=429,
+                    extra_headers={"Retry-After": str(ip_wait)},
+                )
+                return
             try:
                 data = self._read_json_body()
             except (ValueError, json.JSONDecodeError) as exc:
@@ -973,6 +1150,18 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
             user = str(data.get("username", "")).strip()
             pw = str(data.get("password", ""))
+            if not user or not pw or len(pw) > 256:
+                self._send_json({"error": "Invalid username or password"}, status=401)
+                return
+            target_wait = AUTH_LIMITER.check_login_target(client_ip, user)
+            if target_wait > 0:
+                self._send_json(
+                    {"error": f"Too many failed attempts for this account. Try again in {target_wait}s."},
+                    status=429,
+                    extra_headers={"Retry-After": str(target_wait)},
+                )
+                return
+
             matched_user: str | None = None
             if hmac.compare_digest(user, MEDIA_USER) and hmac.compare_digest(pw, MEDIA_PASS):
                 matched_user = MEDIA_USER
@@ -980,21 +1169,34 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 matched_user = USER_DB.authenticate(user, pw)
 
             if matched_user:
+                AUTH_LIMITER.clear_login_failures(client_ip, user)
                 role = user_role(matched_user)
                 token = make_session_token(matched_user)
+                secure_flag = "; Secure" if self._is_https_request() else ""
                 self._send_json(
                     {"ok": True, "user": matched_user, "role": role, "token": token},
                     extra_headers={
-                        "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                        "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800{secure_flag}"
                     },
                 )
             else:
+                AUTH_LIMITER.record_login_failure(client_ip, user)
                 self._send_json({"error": "Invalid username or password"}, status=401)
             return
 
         if route == "/api/auth/register":
             if not ALLOW_REGISTRATION:
                 self._send_json({"error": "New account registration is disabled on this server"}, status=403)
+                return
+            client_ip = self._client_ip()
+            ip_wait = AUTH_LIMITER.check_auth_ip(client_ip)
+            reg_wait = AUTH_LIMITER.check_register_ip(client_ip) if ip_wait == 0 else ip_wait
+            if reg_wait > 0:
+                self._send_json(
+                    {"error": f"Too many registration attempts. Try again in {reg_wait}s."},
+                    status=429,
+                    extra_headers={"Retry-After": str(reg_wait)},
+                )
                 return
             try:
                 data = self._read_json_body()
@@ -1017,11 +1219,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
 
             token = make_session_token(created["username"])
+            secure_flag = "; Secure" if self._is_https_request() else ""
             self._send_json(
                 {"ok": True, "user": created["username"], "role": created["role"], "token": token},
                 status=201,
                 extra_headers={
-                    "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                    "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800{secure_flag}"
                 },
             )
             return
@@ -1099,7 +1302,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 data = self._read_json_body()
                 scope = str(data.get("scope") or "mobile")
                 parent_rel = str(data.get("dir") or "")
-                folder_name = sanitize_filename(str(data.get("name") or ""))
+                folder_name = sanitize_filename(str(data.get("name") or ""), allow_hidden=True)
                 root = admin_root_for_scope(scope)
                 parent_dir = safe_scoped_path(root, parent_rel)
                 target = safe_scoped_path(root, f"{parent_rel}/{folder_name}" if parent_rel else folder_name)
@@ -1126,7 +1329,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 target = safe_scoped_path(root, rel_path)
                 if target == root or target.is_dir():
                     raise ValueError("Invalid target file path")
-                sanitize_filename(target.name)
+                sanitize_filename(target.name, allow_hidden=True)
                 if not target.parent.is_dir():
                     self._send_json({"error": "Parent directory not found"}, status=404)
                     return
@@ -1156,7 +1359,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 data = self._read_json_body()
                 scope = str(data.get("scope") or "mobile")
                 rel_path = str(data.get("path") or "").strip()
-                new_name = sanitize_filename(str(data.get("new_name") or ""))
+                new_name = sanitize_filename(str(data.get("new_name") or ""), allow_hidden=True)
                 root = admin_root_for_scope(scope)
                 src = safe_scoped_path(root, rel_path)
                 if src == root:
@@ -1226,8 +1429,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if length < 0:
                 self._send_json({"error": "Content-Length header required"}, status=411)
                 return
+            if length > MAX_UPLOAD_BYTES:
+                self.close_connection = True
+                self._send_json({"error": "File exceeds maximum allowed upload size"}, status=413)
+                return
             try:
-                filename = sanitize_filename(raw_name)
+                filename = sanitize_filename(raw_name, allow_hidden=True)
                 target_dir = safe_scoped_path(root, rel_dir)
                 if not target_dir.is_dir():
                     self.close_connection = True
@@ -1251,10 +1458,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         remaining -= len(chunk)
                 tmp_dest.replace(dest)
                 sync_media_vector_after_write(dest)
-            except Exception as exc:
+            except Exception:
                 if tmp_dest.exists():
                     tmp_dest.unlink(missing_ok=True)
-                self._send_json({"error": f"Upload failed: {exc}"}, status=500)
+                self._send_json({"error": "Upload failed"}, status=500)
                 return
 
             self._send_json(
@@ -1269,9 +1476,15 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/auth/logout":
+            active_token = self._extract_auth_token()
+            if active_token:
+                exp = parse_session_exp(active_token)
+                if exp > 0:
+                    USER_DB.revoke_token(token_digest(active_token), exp)
+            secure_flag = "; Secure" if self._is_https_request() else ""
             self._send_json(
                 {"ok": True},
-                extra_headers={"Set-Cookie": f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"},
+                extra_headers={"Set-Cookie": f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_flag}"},
             )
             return
 
@@ -1365,8 +1578,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if length < 0:
                 self._send_json({"error": "Content-Length header required"}, status=411)
                 return
+            if length > MAX_UPLOAD_BYTES:
+                self.close_connection = True
+                self._send_json({"error": "File exceeds maximum allowed upload size"}, status=413)
+                return
             try:
-                filename = sanitize_filename(raw_name)
+                filename = sanitize_filename(raw_name, allow_hidden=False)
                 target_dir = safe_media_path(rel_dir)
                 if not target_dir.is_dir():
                     self.close_connection = True
@@ -1408,10 +1625,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not existed_before and auth_user:
                     USER_DB.record_file(uploaded_rel, auth_user)
                 VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
-            except Exception as exc:
+            except Exception:
                 if tmp_dest.exists():
                     tmp_dest.unlink(missing_ok=True)
-                self._send_json({"error": f"Upload failed: {exc}"}, status=500)
+                self._send_json({"error": "Upload failed"}, status=500)
                 return
 
             self._send_json(
@@ -1449,7 +1666,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/vectors/search":
-            if not self._require_auth_json():
+            if not self._require_admin_json():
                 return
             try:
                 data = self._read_json_body()
@@ -1489,6 +1706,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         self._send_json({"error": "Not found"}, status=404)
 
 
+class SecureThreadingHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
 def main() -> None:
     if not PUBLIC_DIR.is_dir():
         raise FileNotFoundError(f"Static directory missing: {PUBLIC_DIR}")
@@ -1504,7 +1727,7 @@ def main() -> None:
         args=(MEDIA_ROOT, classify_file),
         daemon=True,
     ).start()
-    server = ThreadingHTTPServer((HOST, PORT), MobileServerHandler)
+    server = SecureThreadingHTTPServer((HOST, PORT), MobileServerHandler)
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
     print(f"Static root: {PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)

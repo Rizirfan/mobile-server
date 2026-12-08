@@ -88,25 +88,49 @@
 
     function renderTarget(statusNote = "") {
       const backendUrl = PocketAPI.getBackendUrl();
+      targetEl.textContent = "";
       if (backendUrl) {
         backendInput.value = backendUrl;
         backendField.hidden = true;
-        const noteHtml = statusNote ? ` · <span>${statusNote}</span>` : "";
-        targetEl.innerHTML = `Backend: <code>${backendUrl.replace(/</g, "&lt;")}</code>${noteHtml} · <button class="inline-link-btn" id="change-backend-btn" type="button">Change</button>`;
-        document.getElementById("change-backend-btn").addEventListener("click", () => {
+        targetEl.append("Backend: ");
+        const codeEl = document.createElement("code");
+        codeEl.textContent = backendUrl;
+        targetEl.append(codeEl);
+        if (statusNote) {
+          const noteSpan = document.createElement("span");
+          noteSpan.textContent = ` · ${statusNote}`;
+          targetEl.append(noteSpan);
+        }
+        targetEl.append(" · ");
+        const btn = document.createElement("button");
+        btn.className = "inline-link-btn";
+        btn.id = "change-backend-btn";
+        btn.type = "button";
+        btn.textContent = "Change";
+        btn.addEventListener("click", () => {
           backendField.hidden = false;
           backendInput.focus();
         });
+        targetEl.append(btn);
       } else if (isLikelyStaticHost) {
         backendField.hidden = false;
         targetEl.textContent = "Enter your mobile backend URL (from ./start.sh on your phone) to sign in.";
       } else {
         backendField.hidden = true;
-        targetEl.innerHTML = `Backend: <span>Same-origin</span> · <button class="inline-link-btn" id="change-backend-btn" type="button">Use remote</button>`;
-        document.getElementById("change-backend-btn").addEventListener("click", () => {
+        targetEl.append("Backend: ");
+        const sameSpan = document.createElement("span");
+        sameSpan.textContent = "Same-origin";
+        targetEl.append(sameSpan, " · ");
+        const btn = document.createElement("button");
+        btn.className = "inline-link-btn";
+        btn.id = "change-backend-btn";
+        btn.type = "button";
+        btn.textContent = "Use remote";
+        btn.addEventListener("click", () => {
           backendField.hidden = false;
           backendInput.focus();
         });
+        targetEl.append(btn);
       }
     }
 

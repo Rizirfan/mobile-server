@@ -101,14 +101,18 @@
 
       try {
         await PocketAPI.ensureBackendReady(false);
-        let res = await PocketAPI.apiFetch("/api/status");
+        let res;
+        try {
+          res = await PocketAPI.apiFetch("/api/status");
+        } catch {
+          await PocketAPI.ensureBackendReady(true);
+          res = await PocketAPI.apiFetch("/api/status");
+        }
         let contentType = res.headers.get("content-type") || "";
         if (!res.ok || !contentType.includes("application/json")) {
-          if (PocketAPI.getDiscoveryGistId()) {
-            await PocketAPI.ensureBackendReady(true);
-            res = await PocketAPI.apiFetch("/api/status");
-            contentType = res.headers.get("content-type") || "";
-          }
+          await PocketAPI.ensureBackendReady(true);
+          res = await PocketAPI.apiFetch("/api/status");
+          contentType = res.headers.get("content-type") || "";
         }
         if (!res.ok || !contentType.includes("application/json")) {
           throw new Error("Backend unavailable");

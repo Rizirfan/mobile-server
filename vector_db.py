@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -125,6 +126,11 @@ class VectorDB:
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_kind ON documents(kind)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_updated ON documents(updated_at DESC)")
             self._conn.commit()
+        if os.name == "posix" and self.db_path.exists():
+            try:
+                os.chmod(self.db_path, 0o600)
+            except OSError:
+                pass
 
     def close(self) -> None:
         with self._lock:

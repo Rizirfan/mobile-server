@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 from pathlib import Path
 import re
 import secrets
@@ -77,6 +78,16 @@ class UserDB:
             }
             if "role" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+            if "token_version" not in cols:
+                self._conn.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS revoked_tokens (
+                    token_hash TEXT PRIMARY KEY,
+                    expires_at INTEGER NOT NULL
+                )
+                """
+            )
             self._conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS vault_folders (
@@ -96,6 +107,11 @@ class UserDB:
                 """
             )
             self._conn.commit()
+        if os.name == "posix" and self.db_path.exists():
+            try:
+                os.chmod(self.db_path, 0o600)
+            except OSError:
+                pass
 
     def close(self) -> None:
         with self._lock:
@@ -105,8 +121,8 @@ class UserDB:
         clean_user = username.strip()
         if not USERNAME_RE.match(clean_user):
             raise ValueError("Username must be 3–32 characters (letters, digits, ., _, -)")
-        if len(password) < 6:
-            raise ValueError("Password must be at least 6 characters")
+        if not password.strip() or len(password) < 8:
+            raise ValueError("Password must be at least 8 non-space characters")
         if len(password) > 256:
             raise ValueError("Password is too long")
 
@@ -199,6 +215,42 @@ class UserDB:
             for row in rows
         ]
 
+    def get_token_version(self, username: str) -> int:
+        clean_user = username.strip()
+        if not clean_user:
+            return 0
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT token_version FROM users WHERE username = ?",
+                (clean_user,),
+            ).fetchone()
+            if not row:
+                return 0
+            return int(row["token_version"] or 1)
+
+    def revoke_token(self, token_hash: str, expires_at: int) -> None:
+        if not token_hash:
+            return
+        now = int(time.time())
+        with self._lock:
+            self._conn.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now,))
+            self._conn.execute(
+                "INSERT OR REPLACE INTO revoked_tokens (token_hash, expires_at) VALUES (?, ?)",
+                (token_hash, int(expires_at)),
+            )
+            self._conn.commit()
+
+    def is_token_revoked(self, token_hash: str) -> bool:
+        if not token_hash:
+            return True
+        now = int(time.time())
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT expires_at FROM revoked_tokens WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            return row is not None and int(row["expires_at"]) >= now
+
     def set_role(self, username: str, role: str) -> bool:
         if role not in {"admin", "user"}:
             raise ValueError("Role must be 'admin' or 'user'")
@@ -207,7 +259,7 @@ class UserDB:
             return False
         with self._lock:
             cur = self._conn.execute(
-                "UPDATE users SET role = ? WHERE username = ?",
+                "UPDATE users SET role = ?, token_version = token_version + 1 WHERE username = ?",
                 (role, clean_user),
             )
             self._conn.commit()
@@ -222,6 +274,9 @@ class UserDB:
                 "DELETE FROM users WHERE username = ?",
                 (clean_user,),
             )
+            if cur.rowcount > 0:
+                self._conn.execute("DELETE FROM vault_folders WHERE owner = ?", (clean_user,))
+                self._conn.execute("DELETE FROM vault_files WHERE owner = ?", (clean_user,))
             self._conn.commit()
             return cur.rowcount > 0
 
