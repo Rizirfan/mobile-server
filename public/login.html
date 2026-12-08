@@ -46,6 +46,20 @@
       <p class="auth-target" id="auth-target">Sign in or create an account to use the Vault.</p>
 
       <form id="login-form" class="auth-form">
+        <label id="server-field" hidden>
+          <span>Server address or code</span>
+          <input
+            class="input"
+            type="text"
+            id="login-server"
+            placeholder="Paste the address or code from your admin"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+          <small class="field-hint">You can paste the whole link your admin shared.</small>
+        </label>
+
         <label>
           <span>Username</span>
           <input class="input" type="text" id="login-user" placeholder="Enter username" autocomplete="username" autofocus required />
@@ -86,6 +100,8 @@
     const submitBtn = document.getElementById("login-submit");
     const errEl = document.getElementById("login-error");
     const targetEl = document.getElementById("auth-target");
+    const serverField = document.getElementById("server-field");
+    const serverInput = document.getElementById("login-server");
 
     let authMode = "signin";
 
@@ -115,6 +131,18 @@
     (async () => {
       try {
         await PocketAPI.ensureBackendReady(false);
+        const backendUrl = PocketAPI.getBackendUrl();
+        if (backendUrl) {
+          targetEl.textContent = `Server: ${backendUrl.replace(
+            /^https?:\/\//,
+            ""
+          )} — sign in or create an account.`;
+        } else if (!(await PocketAPI.probeSameOriginBackend())) {
+          serverField.hidden = false;
+          targetEl.textContent = "Enter the server address or code from your admin to continue.";
+          serverInput.focus();
+          return;
+        }
         let res;
         try {
           res = await PocketAPI.apiFetch("/api/auth/me");
@@ -175,6 +203,41 @@
       submitBtn.textContent = isRegister ? "Creating account…" : "Signing in…";
 
       try {
+        if (!serverField.hidden) {
+          const rawServer = serverInput.value.trim();
+          if (!rawServer && !PocketAPI.getBackendUrl()) {
+            errEl.textContent = "Enter the server address or code first.";
+            errEl.hidden = false;
+            serverInput.focus();
+            return;
+          }
+          if (rawServer) {
+            try {
+              PocketAPI.applyConnectionInput(rawServer);
+            } catch (inputErr) {
+              errEl.textContent = inputErr.message || "Invalid server address or code.";
+              errEl.hidden = false;
+              serverInput.focus();
+              return;
+            }
+            const resolved = await PocketAPI.ensureBackendReady(true);
+            if (!resolved) {
+              errEl.textContent =
+                "That code did not find a server. Check the code or ask your admin.";
+              errEl.hidden = false;
+              return;
+            }
+            const probe = await PocketAPI.probeBackend();
+            if (!probe.ok) {
+              errEl.textContent = `${probe.error}. Check the address and try again.`;
+              errEl.hidden = false;
+              return;
+            }
+            serverField.hidden = true;
+            targetEl.textContent = "Server connected — signing you in…";
+          }
+        }
+
         await PocketAPI.ensureBackendReady(false);
         const endpoint = isRegister ? "/api/auth/register" : "/api/auth/login";
         const body = isRegister

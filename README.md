@@ -84,8 +84,26 @@ GITHUB_GIST_TOKEN=github_pat_with_gist_and_repo_scope
 GITHUB_REPO_TOKEN=github_pat_with_repo_contents_write
 ```
 
+### 4. Public users can connect without a shared link
+
+Browsers, chat apps, and link scanners sometimes flag `*.trycloudflare.com` addresses as **dangerous** because they are short-lived tunnels. Users do **not** need to open that link. They can connect from the site itself:
+
+1. Open `https://mobile-server-1-rb49.onrender.com` (no `?backend=` suffix).
+2. Click **Connect to a server** and paste the server address or code from the admin.
+3. The same **Server address or code** field appears on the sign-in page whenever no server is configured yet.
+
+The field accepts any of these:
+
+- A full address: `https://xxxx.trycloudflare.com`
+- A bare host: `xxxx.trycloudflare.com`
+- The complete link the admin copied: the `?backend=` or `?gist=` value is extracted automatically
+- A discovery/Gist code: `0123456789abcdef0123456789abcdef`
+
+The site checks `/api/status` before saving, so users immediately see whether the server is reachable. The safest long-term setup is a public Gist: once `DISCOVERY_GIST_ID` is configured, share a short `?gist=<id>` link or just the code, and no `trycloudflare.com` domain appears in the message at all.
+
 ### Troubleshooting
 
+- **A browser or chat app warns that the shared link is dangerous:** the warning comes from the `trycloudflare.com` host, not PocketNode. Share the **server address** or a **Gist code** instead and tell users to use **Connect to a server**. The `?gist=` link avoids the warning entirely.
 - **Admin sign-in works but Publish says "Saved address — share the user link":** no remote channel is configured or the GitHub token lacks permission. Share the copied `?backend=` link, then add `GITHUB_REPO_TOKEN` for automatic publishing.
 - **Users still show Offline after Publish:** wait for Render to finish the redeploy, then reload. If you only configured a Gist, share the admin's `?gist=...` link once so browsers learn the Gist ID.
 - **Admin console opens but cannot reach the backend:** confirm `./start.sh` is still running, the tunnel URL is current, and `CORS_ORIGINS` allows the Render origin.

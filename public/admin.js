@@ -31,6 +31,7 @@ const els = {
   publishBtn: document.getElementById("adm-publish-btn"),
   publishResult: document.getElementById("adm-publish-result"),
   copyLinkBtn: document.getElementById("adm-copy-link-btn"),
+  copyAddressBtn: document.getElementById("adm-copy-address-btn"),
   usersCountBadge: document.getElementById("users-count-badge"),
   userList: document.getElementById("admin-user-list"),
   usersEmpty: document.getElementById("admin-users-empty"),
@@ -432,7 +433,7 @@ if (els.publishBtn) {
         }
         if (!parts.length) {
           parts.push(
-            "Saved on the phone. Public users still need this connection link — use Copy User Link."
+            "Saved on the phone. Share the server address so users can paste it under Connect to a server, or use Copy User Link."
           );
         }
         if (els.publishResult) {
@@ -473,6 +474,24 @@ if (els.copyLinkBtn) {
       showToast("Copied user connection link", "success");
     } catch {
       window.prompt("Copy this user connection link:", userUrl);
+    }
+  });
+}
+
+if (els.copyAddressBtn) {
+  els.copyAddressBtn.addEventListener("click", async () => {
+    const addr =
+      PocketAPI.normalizeBackendUrl(els.serverUrlInput.value.trim()) || PocketAPI.getBackendUrl();
+    if (!addr) {
+      showToast("Enter or detect the mobile server address first", "error");
+      els.serverUrlInput.focus();
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(addr);
+      showToast("Copied server address — users can paste it under Connect to a server", "success");
+    } catch {
+      window.prompt("Copy this server address:", addr);
     }
   });
 }

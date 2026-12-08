@@ -80,6 +80,33 @@
       </div>
 
       <p class="home-status-note" id="home-status-note" aria-live="polite">Checking mobile server connection…</p>
+
+      <div class="connect-panel" id="connect-panel" hidden>
+        <div class="connect-head">
+          <span class="connect-title" id="connect-title">Connect to a server</span>
+          <button class="inline-link-btn" id="connect-toggle" type="button" hidden>Change server</button>
+        </div>
+        <form class="connect-form" id="connect-form">
+          <label class="connect-label" for="connect-input">Server address or code</label>
+          <input
+            class="input connect-input"
+            id="connect-input"
+            type="text"
+            inputmode="url"
+            placeholder="Paste the address or code from your admin"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+          <div class="connect-actions">
+            <button class="btn primary small" id="connect-submit" type="submit">Connect</button>
+            <button class="btn secondary small" id="connect-cancel" type="button" hidden>Cancel</button>
+          </div>
+          <p class="connect-note" id="connect-note" aria-live="polite">
+            Ask your admin for the server address or code. You can paste the whole link they shared.
+          </p>
+        </form>
+      </div>
     </section>
   </main>
 
@@ -133,12 +160,107 @@
         statusText.textContent = "Offline";
         statusNote.textContent = PocketAPI.getBackendUrl()
           ? "Mobile server is currently offline — waiting for admin to start it."
-          : "Server not connected yet — ask your admin to configure the server address.";
+          : "Server not connected yet — connect with the address or code from your admin.";
         schedulePoll(5000);
       }
     }
 
+    const connectPanel = document.getElementById("connect-panel");
+    const connectTitle = document.getElementById("connect-title");
+    const connectToggle = document.getElementById("connect-toggle");
+    const connectForm = document.getElementById("connect-form");
+    const connectInput = document.getElementById("connect-input");
+    const connectSubmit = document.getElementById("connect-submit");
+    const connectCancel = document.getElementById("connect-cancel");
+    const connectNote = document.getElementById("connect-note");
+    let connectedHost = "";
+
+    function setConnectMode(mode) {
+      if (!connectPanel) return;
+      const backendUrl = PocketAPI.getBackendUrl();
+      connectedHost = backendUrl ? backendUrl.replace(/^https?:\/\//, "") : "";
+      if (mode === "hidden") {
+        connectPanel.hidden = true;
+        return;
+      }
+      connectPanel.hidden = false;
+      if (mode === "connected") {
+        connectForm.hidden = true;
+        connectToggle.hidden = false;
+        connectTitle.textContent = connectedHost
+          ? `Connected to ${connectedHost}`
+          : "Connected";
+        connectTitle.title = backendUrl;
+      } else {
+        connectForm.hidden = false;
+        connectToggle.hidden = true;
+        connectCancel.hidden = !backendUrl;
+        connectTitle.textContent = backendUrl ? "Change server" : "Connect to a server";
+        connectInput.value = backendUrl || "";
+        connectInput.focus();
+      }
+    }
+
+    async function initConnectPanel() {
+      await PocketAPI.ensureBackendReady(false);
+      if (PocketAPI.getBackendUrl()) {
+        setConnectMode("connected");
+        return;
+      }
+      if (await PocketAPI.probeSameOriginBackend()) {
+        setConnectMode("hidden");
+        return;
+      }
+      setConnectMode("form");
+    }
+
+    if (connectForm) {
+      connectForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const raw = connectInput.value.trim();
+        if (!raw) {
+          connectNote.textContent = "Enter the server address or code first.";
+          connectInput.focus();
+          return;
+        }
+
+        connectSubmit.disabled = true;
+        connectSubmit.textContent = "Connecting…";
+        connectNote.textContent = "Checking the server…";
+        try {
+          PocketAPI.applyConnectionInput(raw);
+          const resolved = await PocketAPI.ensureBackendReady(true);
+          if (!resolved) {
+            connectNote.textContent =
+              "That code did not find a server. Check the code or ask your admin.";
+            return;
+          }
+          const probe = await PocketAPI.probeBackend();
+          if (!probe.ok) {
+            connectNote.textContent = `${probe.error}. Check the address and try again.`;
+            return;
+          }
+          setConnectMode("connected");
+          statusNote.textContent = "Connected to your mobile server.";
+          refreshStatus();
+        } catch (err) {
+          connectNote.textContent = err.message || "Could not connect. Check the address and try again.";
+        } finally {
+          connectSubmit.disabled = false;
+          connectSubmit.textContent = "Connect";
+        }
+      });
+
+      connectToggle.addEventListener("click", () => setConnectMode("form"));
+
+      connectCancel.addEventListener("click", () => {
+        if (PocketAPI.getBackendUrl()) setConnectMode("connected");
+        else setConnectMode("form");
+      });
+    }
+
     refreshStatus();
+    initConnectPanel();
   </script>
 </body>
 </html>

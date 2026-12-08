@@ -12,12 +12,20 @@
   function normalizeBackendUrl(raw) {
     let val = String(raw || "").trim();
     if (!val) return "";
+    const schemeMatch = val.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/);
+    if (schemeMatch && !/^https?:\/\//i.test(val) && !/^\d+$/.test(schemeMatch[2])) {
+      // Reject javascript:, ftp:, mailto:, etc. but keep host:port.
+      return "";
+    }
     if (!/^https?:\/\//i.test(val)) {
       const isLocal = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i.test(val);
       val = `${isLocal ? "http" : "https"}://${val}`;
     }
     try {
       const parsed = new URL(val);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      if (parsed.username || parsed.password) return "";
+      if (parsed.search || parsed.hash) return "";
       const cleanPath = parsed.pathname.replace(/\/+$/, "");
       return `${parsed.origin}${cleanPath}`;
     } catch {
@@ -107,6 +115,106 @@
   function clearBackendUrl() {
     localStorage.removeItem(BACKEND_KEY);
     localStorage.removeItem(DISCOVERY_KEY);
+  }
+
+  function extractConnection(raw) {
+    const value = String(raw || "").trim();
+    if (!value) return { backendUrl: "", gistId: "" };
+
+    // A full app link such as https://site/?backend=... or https://site/?gist=...
+    try {
+      const parsed = new URL(value);
+      const hasBackend = parsed.searchParams.has("backend");
+      const hasGist = parsed.searchParams.has("gist") || parsed.searchParams.has("code");
+      if (hasBackend || hasGist) {
+        return {
+          backendUrl: normalizeBackendUrl(parsed.searchParams.get("backend") || ""),
+          gistId: String(
+            parsed.searchParams.get("gist") || parsed.searchParams.get("code") || ""
+          ).trim(),
+        };
+      }
+    } catch {
+      // Not a full URL; fall through to address/code handling
+    }
+
+    // A bare discovery code (GitHub Gist ID)
+    if (/^[a-f0-9]{16,64}$/i.test(value)) {
+      return { backendUrl: "", gistId: value };
+    }
+
+    return { backendUrl: normalizeBackendUrl(value), gistId: "" };
+  }
+
+  function applyConnectionInput(raw) {
+    const { backendUrl, gistId } = extractConnection(raw);
+    if (!backendUrl && !gistId) {
+      throw new Error("Enter a valid server address or code");
+    }
+
+    if (gistId) {
+      localStorage.setItem(GIST_ID_KEY, gistId);
+    }
+    if (backendUrl) {
+      localStorage.setItem(BACKEND_KEY, backendUrl);
+      hasExplicitQueryBackend = true;
+    } else {
+      // A code resolves to the live address through discovery.
+      localStorage.removeItem(BACKEND_KEY);
+      localStorage.removeItem(DISCOVERY_KEY);
+      hasExplicitQueryBackend = false;
+    }
+
+    return { backendUrl, gistId };
+  }
+
+  async function probeBackend(raw, timeoutMs = 7000) {
+    const base = normalizeBackendUrl(raw || getBackendUrl());
+    if (!base) return { ok: false, error: "No server address set" };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${base}/api/status`, {
+        cache: "no-store",
+        signal: controller.signal,
+        credentials: "omit",
+        headers: { Accept: "application/json", "ngrok-skip-browser-warning": "1" },
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.includes("application/json")) {
+        return { ok: false, error: `Server replied with ${res.status}` };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.status !== "online") {
+        return { ok: false, error: "Server is not reporting online" };
+      }
+      return { ok: true, data };
+    } catch (err) {
+      const timedOut = err && err.name === "AbortError";
+      return { ok: false, error: timedOut ? "Connection timed out" : "Could not reach the server" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function probeSameOriginBackend(timeoutMs = 2500) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(`/api/status?t=${Date.now()}`, {
+        cache: "no-store",
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      clearTimeout(timer);
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.includes("application/json")) return false;
+      const data = await res.json().catch(() => ({}));
+      return Boolean(data && data.status === "online");
+    } catch {
+      return false;
+    }
   }
 
   async function refreshConfigScript() {
@@ -266,6 +374,10 @@
     hasCustomBackendUrl,
     setBackendUrl,
     clearBackendUrl,
+    extractConnection,
+    applyConnectionInput,
+    probeBackend,
+    probeSameOriginBackend,
     ensureBackendReady,
     getToken,
     setToken,
