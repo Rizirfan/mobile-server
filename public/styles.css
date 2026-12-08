@@ -3218,10 +3218,59 @@ code {
   margin: 0 auto;
 }
 
+@media (max-width: 1100px) {
+  .admin-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .admin-col-rail {
+    position: static;
+  }
+
+  .admin-col-rail .storage-layout {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .admin-col-rail .storage-layout .storage-ring {
+    margin: 0;
+  }
+}
+
 @media (max-width: 720px) {
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .admin-head-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .admin-head-badges .badge,
+  .admin-head-badges .status-pill {
+    font-size: 0.72rem;
+    padding: 4px 8px;
+  }
+
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .kpi-card {
+    padding: 13px;
+  }
+
+  .kpi-icon {
+    width: 30px;
+    height: 30px;
   }
 
   .metric-grid,
@@ -3232,13 +3281,50 @@ code {
     gap: 8px;
   }
 
-  .backend-input-row {
-    flex-direction: column;
+  #data .telemetry-cell:nth-child(n+4) {
+    grid-column: 1 / -1;
+  }
+
+  .backend-input-row,
+  #address .backend-input-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     align-items: stretch;
   }
 
-  .backend-input-row .btn {
+  .backend-input-row .input,
+  #address .backend-input-row .input {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .backend-input-row .btn,
+  #address .backend-input-row .btn {
     width: 100%;
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 0.82rem;
+  }
+
+  #storage .storage-layout,
+  .admin-col-rail .storage-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    justify-items: center;
+    text-align: center;
+  }
+
+  #storage .storage-ring,
+  .admin-col-rail .storage-layout .storage-ring {
+    width: 118px;
+    height: 118px;
+    margin: 0 auto;
+  }
+
+  #storage .storage-meta {
+    width: 100%;
+    text-align: left;
   }
 
   .admin-user-row {
@@ -3249,11 +3335,49 @@ code {
 
   .admin-user-actions {
     width: 100%;
-    justify-content: flex-end;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .admin-user-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  body.admin-desk-mode .vault-main {
+    padding: 12px;
+  }
+
+  body.admin-desk-mode .panel,
+  body.admin-desk-mode .card {
+    padding: 14px;
   }
 }
 
 @media (max-width: 560px) {
+  .vault-topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .vault-topbar .topbar-crumbs > span {
+    display: none;
+  }
+
+  .vault-topbar-right {
+    gap: 6px;
+  }
+
+  .vault-topbar-right .btn {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+  }
+
+  #adm-desk-btn span {
+    display: none;
+  }
+
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -3273,7 +3397,9 @@ code {
   .metric-grid,
   .detail-grid,
   .detail-grid.cols-4,
-  .metric-grid.cols-3 {
+  .metric-grid.cols-3,
+  #address .backend-input-row,
+  .admin-user-actions {
     grid-template-columns: 1fr;
   }
 }
@@ -5702,10 +5828,59 @@ textarea.input:focus {
   margin: 0 auto;
 }
 
+@media (max-width: 1100px) {
+  .admin-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .admin-col-rail {
+    position: static;
+  }
+
+  .admin-col-rail .storage-layout {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .admin-col-rail .storage-layout .storage-ring {
+    margin: 0;
+  }
+}
+
 @media (max-width: 720px) {
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .admin-head-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .admin-head-badges .badge,
+  .admin-head-badges .status-pill {
+    font-size: 0.72rem;
+    padding: 4px 8px;
+  }
+
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .kpi-card {
+    padding: 13px;
+  }
+
+  .kpi-icon {
+    width: 30px;
+    height: 30px;
   }
 
   .metric-grid,
@@ -5716,13 +5891,50 @@ textarea.input:focus {
     gap: 8px;
   }
 
-  .backend-input-row {
-    flex-direction: column;
+  #data .telemetry-cell:nth-child(n+4) {
+    grid-column: 1 / -1;
+  }
+
+  .backend-input-row,
+  #address .backend-input-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     align-items: stretch;
   }
 
-  .backend-input-row .btn {
+  .backend-input-row .input,
+  #address .backend-input-row .input {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .backend-input-row .btn,
+  #address .backend-input-row .btn {
     width: 100%;
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 0.82rem;
+  }
+
+  #storage .storage-layout,
+  .admin-col-rail .storage-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    justify-items: center;
+    text-align: center;
+  }
+
+  #storage .storage-ring,
+  .admin-col-rail .storage-layout .storage-ring {
+    width: 118px;
+    height: 118px;
+    margin: 0 auto;
+  }
+
+  #storage .storage-meta {
+    width: 100%;
+    text-align: left;
   }
 
   .admin-user-row {
@@ -5733,11 +5945,49 @@ textarea.input:focus {
 
   .admin-user-actions {
     width: 100%;
-    justify-content: flex-end;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .admin-user-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  body.admin-desk-mode .vault-main {
+    padding: 12px;
+  }
+
+  body.admin-desk-mode .panel,
+  body.admin-desk-mode .card {
+    padding: 14px;
   }
 }
 
 @media (max-width: 560px) {
+  .vault-topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .vault-topbar .topbar-crumbs > span {
+    display: none;
+  }
+
+  .vault-topbar-right {
+    gap: 6px;
+  }
+
+  .vault-topbar-right .btn {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+  }
+
+  #adm-desk-btn span {
+    display: none;
+  }
+
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -5757,7 +6007,9 @@ textarea.input:focus {
   .metric-grid,
   .detail-grid,
   .detail-grid.cols-4,
-  .metric-grid.cols-3 {
+  .metric-grid.cols-3,
+  #address .backend-input-row,
+  .admin-user-actions {
     grid-template-columns: 1fr;
   }
 }
