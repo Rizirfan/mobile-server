@@ -4742,6 +4742,269 @@ code {
   }
 }
 
+/* Small mobile devices (6.1" iPhone ≈ 375px, 6.3" Android ≈ 390px) */
+@media (max-width: 400px) {
+  .admin-overview-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .admin-overview-card {
+    padding: 10px;
+  }
+
+  .admin-overview-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .admin-overview-body strong {
+    font-size: 0.82rem;
+  }
+
+  .admin-overview-body span {
+    font-size: 0.72rem;
+  }
+
+  .nav-item {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+  }
+
+  .sidebar-header .brand-name {
+    font-size: 1.1rem;
+  }
+
+  .workspace-card {
+    padding: 6px 8px;
+  }
+
+  .workspace-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.66rem;
+  }
+
+  .workspace-name {
+    font-size: 0.72rem;
+  }
+
+  .workspace-sub {
+    font-size: 0.62rem;
+  }
+
+  .kpi-card {
+    padding: 12px;
+  }
+
+  .kpi-value {
+    font-size: 1.1rem;
+  }
+
+  .kpi-label {
+    font-size: 0.62rem;
+  }
+
+  .kpi-sub {
+    font-size: 0.62rem;
+  }
+
+  .detail-grid .detail-label,
+  .metric-grid .label,
+  .detail-item .detail-label {
+    font-size: 0.56rem;
+  }
+
+  .detail-value,
+  .metric-grid .value,
+  .telemetry-cell .value {
+    font-size: 0.88rem;
+  }
+
+  .progress-bar {
+    height: 4px;
+  }
+
+  .storage-ring {
+    width: 100px;
+    height: 100px;
+  }
+
+  .storage-ring-pct {
+    font-size: 1.2rem;
+  }
+
+  .storage-ring-caption {
+    font-size: 0.56rem;
+  }
+
+  .legend-label {
+    font-size: 0.66rem;
+  }
+
+  .legend-dot {
+    width: 6px;
+    height: 6px;
+  }
+
+  .legend-value {
+    font-size: 0.72rem;
+  }
+
+  .telemetry-cell {
+    padding: 8px 10px;
+    font-size: 0.76rem;
+  }
+
+  .telemetry-head-row .label {
+    font-size: 0.62rem;
+  }
+
+  .section-title {
+    font-size: 1rem;
+    margin: 0 0 10px;
+  }
+
+  .admin-head-badges {
+    gap: 4px;
+  }
+
+  .admin-head-badges .badge {
+    font-size: 0.66rem;
+  }
+
+  .page-title {
+    font-size: 1.2rem;
+  }
+
+  .page-sub {
+    font-size: 0.72rem;
+  }
+
+  .topbar-crumbs {
+    font-size: 0.72rem;
+  }
+
+  .kpi-bar > span {
+    border-radius: var(--radius-pill);
+  }
+
+  .kpi-bar {
+    height: 4px;
+  }
+
+  .admin-user-row {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .admin-user-info {
+    gap: 2px;
+  }
+
+  .admin-user-top {
+    gap: 4px;
+  }
+
+  .admin-user-actions {
+    gap: 4px;
+  }
+
+  .admin-user-actions .btn {
+    padding: 4px 6px;
+    font-size: 0.68rem;
+  }
+
+  .sidebar-user-row {
+    gap: 4px;
+  }
+
+  .sidebar-user-row .badge {
+    padding: 2px 6px;
+    font-size: 0.62rem;
+  }
+
+  .sidebar-bottom {
+    gap: 8px;
+  }
+
+  .empty-state {
+    font-size: 0.72rem;
+  }
+
+  .home-sub {
+    font-size: 0.72rem;
+  }
+
+  .backend-label {
+    font-size: 0.72rem;
+  }
+
+  .input,
+  select.input {
+    padding: 10px 12px;
+    font-size: 0.78rem;
+  }
+
+  .btn {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  .btn.primary {
+    font-size: 0.78rem;
+  }
+
+  .progress-track {
+    height: 4px;
+  }
+}
+
+/* iPhone 6.1" (375px) and iPhone 6.3" (390px) in landscape */
+@media (max-width: 430px) and (orientation: landscape) {
+  .admin-overview-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .admin-overview-card {
+    padding: 8px;
+  }
+
+  .admin-overview-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .nav-item {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+
+  .kpi-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 10px;
+  }
+
+  .kpi-value {
+    font-size: 1.06rem;
+  }
+
+  .kpi-label {
+    font-size: 0.58rem;
+  }
+
+  .kpi-sub {
+    font-size: 0.56rem;
+  }
+}
+
 @media (max-width: 640px) {
   /* On phones the media viewer goes full-bleed dark, dialogs stay light cards. */
   .modal-dialog.dialog-box,
