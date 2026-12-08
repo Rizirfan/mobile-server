@@ -31,7 +31,7 @@
 
       <div class="auth-head">
         <h1 class="auth-title">Admin sign in</h1>
-        <p class="auth-target" id="auth-target">Checking for a mobile server on this address…</p>
+        <p class="auth-target" id="auth-target" hidden></p>
       </div>
 
       <form id="admin-login-form" class="auth-form">
@@ -147,6 +147,7 @@
       if (backendUrl) {
         backendInput.value = backendUrl;
         backendField.hidden = true;
+        targetEl.hidden = false;
         targetEl.append("Backend: ");
         const codeEl = document.createElement("code");
         codeEl.textContent = backendUrl;
@@ -169,9 +170,10 @@
         targetEl.append(btn);
       } else if (!backendProbeFinished) {
         backendField.hidden = true;
-        targetEl.textContent = "Checking for a mobile server on this address…";
+        targetEl.hidden = true;
       } else if (sameOriginBackend) {
         backendField.hidden = true;
+        targetEl.hidden = false;
         targetEl.append("Backend: ");
         const sameSpan = document.createElement("span");
         sameSpan.textContent = "Same-origin";
@@ -188,9 +190,7 @@
         targetEl.append(btn);
       } else {
         backendField.hidden = false;
-        targetEl.textContent = hostLooksRemote
-          ? "Enter your mobile backend URL (from ./start.sh on your phone) to sign in."
-          : "This address has no mobile server yet. Enter your backend URL to sign in.";
+        targetEl.hidden = true;
       }
     }
 
