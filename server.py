@@ -473,6 +473,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._send_json({"error": "Directory not found"}, status=404)
             return
 
+        auth_user = self._authenticated_user()
+        is_admin = user_role(auth_user) == "admin"
+        owned_folders = set() if is_admin else USER_DB.owned_folders(auth_user)
+
         folders = []
         files = []
         counts = {"all": 0, "video": 0, "image": 0, "audio": 0, "file": 0}
@@ -491,7 +495,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             try:
                 rel = entry.relative_to(MEDIA_ROOT).as_posix()
                 if entry.is_dir():
-                    folders.append({"name": entry.name, "path": rel})
+                    folders.append(
+                        {
+                            "name": entry.name,
+                            "path": rel,
+                            "can_delete": is_admin or (rel in owned_folders),
+                        }
+                    )
                     continue
                 if not entry.is_file():
                     continue
@@ -511,6 +521,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "size": stat.st_size,
                     "modified": int(stat.st_mtime),
                     "url": f"/media/{quote(rel)}",
+                    "can_delete": is_admin,
                 }
             )
 
@@ -827,7 +838,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/media/mkdir":
             if not self._require_auth_json():
                 return
-            is_admin = user_role(self._authenticated_user()) == "admin"
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
             try:
                 data = self._read_json_body()
                 parent_rel = str(data.get("dir", ""))
@@ -837,14 +849,18 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not parent_dir.is_dir():
                     self._send_json({"error": "Parent directory not found"}, status=404)
                     return
-                if not is_admin and target.exists():
+                existed_before = target.exists()
+                if not is_admin and existed_before:
                     self._send_json(
                         {"error": "Folder already exists; standard users cannot modify existing folders"},
                         status=403,
                     )
                     return
                 target.mkdir(exist_ok=is_admin)
-                self._send_json({"ok": True, "path": target.relative_to(MEDIA_ROOT).as_posix()})
+                created_rel = target.relative_to(MEDIA_ROOT).as_posix()
+                if not existed_before and auth_user:
+                    USER_DB.record_folder(created_rel, auth_user)
+                self._send_json({"ok": True, "path": created_rel})
             except FileExistsError:
                 self._send_json(
                     {"error": "Folder already exists; standard users cannot modify existing folders"},
@@ -855,8 +871,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/media/delete":
-            if not self._require_admin_json():
+            if not self._require_auth_json():
                 return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
             try:
                 data = self._read_json_body()
                 rel = str(data.get("path", ""))
@@ -867,12 +885,24 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not target.exists():
                     self._send_json({"error": "Not found"}, status=404)
                     return
+                clean_rel = target.relative_to(MEDIA_ROOT).as_posix()
                 if target.is_dir():
-                    clean_rel = target.relative_to(MEDIA_ROOT).as_posix()
+                    if not is_admin and not USER_DB.is_folder_owner(clean_rel, auth_user):
+                        self._send_json(
+                            {"error": "Users can only delete new folders they created"},
+                            status=403,
+                        )
+                        return
                     shutil.rmtree(target)
+                    USER_DB.delete_folder_tree(clean_rel)
                     VECTOR_DB.delete_prefix(f"file:{clean_rel}/")
                 else:
-                    clean_rel = target.relative_to(MEDIA_ROOT).as_posix()
+                    if not is_admin:
+                        self._send_json(
+                            {"error": "Admin access required to delete files"},
+                            status=403,
+                        )
+                        return
                     target.unlink()
                     VECTOR_DB.delete(f"file:{clean_rel}")
                 self._send_json({"ok": True})

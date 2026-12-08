@@ -77,6 +77,15 @@ class UserDB:
             }
             if "role" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS vault_folders (
+                    path TEXT PRIMARY KEY,
+                    owner TEXT NOT NULL COLLATE NOCASE,
+                    created_at INTEGER NOT NULL
+                )
+                """
+            )
             self._conn.commit()
 
     def close(self) -> None:
@@ -206,3 +215,52 @@ class UserDB:
             )
             self._conn.commit()
             return cur.rowcount > 0
+
+    def record_folder(self, rel_path: str, owner: str) -> None:
+        clean_path = rel_path.strip("/")
+        clean_owner = owner.strip()
+        if not clean_path or not clean_owner:
+            return
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO vault_folders (path, owner, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (clean_path, clean_owner, int(time.time())),
+            )
+            self._conn.commit()
+
+    def is_folder_owner(self, rel_path: str, username: str | None) -> bool:
+        clean_path = rel_path.strip("/")
+        clean_user = (username or "").strip()
+        if not clean_path or not clean_user:
+            return False
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM vault_folders WHERE path = ? AND owner = ?",
+                (clean_path, clean_user),
+            ).fetchone()
+            return row is not None
+
+    def owned_folders(self, username: str | None) -> set[str]:
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return set()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT path FROM vault_folders WHERE owner = ?",
+                (clean_user,),
+            ).fetchall()
+            return {str(row["path"]) for row in rows}
+
+    def delete_folder_tree(self, rel_path: str) -> None:
+        clean_path = rel_path.strip("/")
+        if not clean_path:
+            return
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM vault_folders WHERE path = ? OR path LIKE ?",
+                (clean_path, f"{clean_path}/%"),
+            )
+            self._conn.commit()

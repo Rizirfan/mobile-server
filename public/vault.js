@@ -311,7 +311,7 @@ function renderGrid(folders, files) {
     openBtn.addEventListener("click", openFolder);
     actions.append(openBtn);
 
-    if (state.role === "admin") {
+    if (state.role === "admin" || folder.can_delete) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn secondary small danger";
@@ -366,7 +366,7 @@ function renderGrid(folders, files) {
     dl.textContent = "Save";
     actions.append(dl);
 
-    if (state.role === "admin") {
+    if (state.role === "admin" || file.can_delete) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn secondary small danger";
