@@ -25,8 +25,7 @@ const state = {
   files: [],
   visibleFiles: [],
   previewIndex: -1,
-  activeXhr: null,
-  uploadCanceled: false,
+  uploadController: null,
   pendingDelete: null,
   activePlayer: null,
   capabilities: { ffmpeg: false },
@@ -656,82 +655,59 @@ async function confirmDelete() {
   }
 }
 
-function uploadSingleFile(file, index, total) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    state.activeXhr = xhr;
-    const params = new URLSearchParams({ dir: state.dir, name: file.name });
-    xhr.open("POST", PocketAPI.apiUrl(`/api/media/upload?${params.toString()}`));
-    xhr.withCredentials = !PocketAPI.getBackendUrl();
-    for (const [k, v] of Object.entries(PocketAPI.authHeaders())) {
-      xhr.setRequestHeader(k, v);
-    }
-
-    xhr.upload.addEventListener("progress", (e) => {
-      if (!e.lengthComputable) return;
-      const pct = Math.round((e.loaded / e.total) * 100);
-      els.uploadLabel.textContent = `Uploading (${index + 1}/${total}): ${file.name}`;
-      els.uploadPct.textContent = `${pct}%`;
-      els.uploadBar.style.width = `${pct}%`;
-    });
-
-    xhr.addEventListener("load", () => {
-      state.activeXhr = null;
-      if (xhr.status === 401) {
-        PocketAPI.clearToken();
-        window.location.replace("/login.html");
-        reject(new Error("Authentication required"));
-        return;
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
-      } else {
-        let msg = `HTTP ${xhr.status}`;
-        try {
-          const parsed = JSON.parse(xhr.responseText || "{}");
-          if (parsed.error) msg = parsed.error;
-        } catch {
-          if (xhr.responseText) msg = xhr.responseText;
-        }
-        reject(new Error(msg));
-      }
-    });
-
-    xhr.addEventListener("abort", () => {
-      state.activeXhr = null;
-      reject(new Error("Upload canceled"));
-    });
-
-    xhr.addEventListener("error", () => {
-      state.activeXhr = null;
-      reject(new Error("Network error during upload"));
-    });
-
-    xhr.send(file);
-  });
-}
-
 async function handleUploads(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
   closeSidebar();
-  state.uploadCanceled = false;
-  els.uploadProgress.hidden = false;
+  if (state.uploadController) {
+    showToast("An upload batch is already running", "info");
+    return;
+  }
 
-  let uploadedCount = 0;
+  els.uploadProgress.hidden = false;
+  els.uploadBar.style.width = "0%";
+  els.uploadPct.textContent = "0%";
+  els.uploadLabel.textContent = `Preparing ${files.length} ${files.length === 1 ? "file" : "files"}…`;
+
+  const controller = PocketAPI.uploadBatch(files, {
+    concurrency: 3,
+    buildUrl: (file) => {
+      const params = new URLSearchParams({ dir: state.dir, name: file.name });
+      return PocketAPI.apiUrl(`/api/media/upload?${params.toString()}`);
+    },
+    onUnauthorized: () => {
+      PocketAPI.clearToken();
+      window.location.replace("/login.html");
+    },
+    onProgress: ({ total, completed, activeName, pct }) => {
+      const currentNum = Math.min(total, completed + 1);
+      els.uploadLabel.textContent = total === 1
+        ? `Uploading: ${activeName}`
+        : `Uploading ${currentNum}/${total} files · ${activeName}`;
+      els.uploadPct.textContent = `${pct}%`;
+      els.uploadBar.style.width = `${pct}%`;
+    },
+  });
+  state.uploadController = controller;
+
   try {
-    for (let i = 0; i < files.length; i++) {
-      if (state.uploadCanceled) break;
-      await uploadSingleFile(files[i], i, files.length);
-      uploadedCount += 1;
+    const res = await controller.promise;
+    if (res.canceled) {
+      showToast(
+        res.uploaded > 0 ? `Canceled (${res.uploaded} saved before cancel)` : "Upload canceled",
+        "info",
+      );
+    } else if (res.failed === 0 && res.uploaded > 0) {
+      showToast(`Saved ${res.uploaded} ${res.uploaded === 1 ? "file" : "files"} to phone`, "success");
+    } else if (res.uploaded > 0 && res.failed > 0) {
+      const firstErr = res.errors[0]?.error || "error";
+      showToast(`Saved ${res.uploaded}/${res.total} files (${res.failed} failed: ${firstErr})`, "error");
+    } else if (res.failed > 0) {
+      const firstErr = res.errors[0]?.error || "Upload failed";
+      showToast(`Upload failed: ${firstErr}`, "error");
     }
-    if (uploadedCount > 0) {
-      showToast(`Saved ${uploadedCount} ${uploadedCount === 1 ? "file" : "files"} to phone`, "success");
-    }
-  } catch (err) {
-    showToast(err.message === "Upload canceled" ? "Upload canceled" : `Upload failed: ${err.message}`, "error");
   } finally {
-    state.activeXhr = null;
+    state.uploadController = null;
     els.uploadProgress.hidden = true;
     els.uploadBar.style.width = "0%";
     els.fileInput.value = "";
@@ -799,8 +775,7 @@ els.deleteCancelBg.addEventListener("click", closeDeleteModal);
 els.deleteConfirm.addEventListener("click", confirmDelete);
 
 els.cancelUpload.addEventListener("click", () => {
-  state.uploadCanceled = true;
-  if (state.activeXhr) state.activeXhr.abort();
+  if (state.uploadController) state.uploadController.cancel();
 });
 
 els.searchInput.addEventListener("input", (e) => {

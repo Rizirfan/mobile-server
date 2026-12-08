@@ -11,6 +11,7 @@ const state = {
   editingPath: null,
   renamingPath: null,
   pendingDelete: null,
+  uploadController: null,
 };
 
 const els = {
@@ -33,6 +34,11 @@ const els = {
   newFolderBtn: document.getElementById("fs-new-folder-btn"),
   uploadInput: document.getElementById("fs-upload-input"),
   uploadMobile: document.getElementById("fs-upload-mobile"),
+  uploadProgress: document.getElementById("fs-upload-progress"),
+  uploadLabel: document.getElementById("fs-upload-label"),
+  uploadPct: document.getElementById("fs-upload-pct"),
+  uploadBar: document.getElementById("fs-upload-bar"),
+  cancelUpload: document.getElementById("fs-cancel-upload"),
   storagePct: document.getElementById("fs-storage-pct"),
   storageBar: document.getElementById("fs-storage-bar"),
   storagePill: document.getElementById("fs-storage-pill"),
@@ -437,54 +443,80 @@ function closeDeleteModal() {
   els.deleteModal.hidden = true;
 }
 
-function uploadAdminFile(file) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const params = new URLSearchParams({
-      scope: state.scope,
-      dir: state.dir,
-      name: file.name,
-    });
-    xhr.open("POST", PocketAPI.apiUrl(`/api/admin/fs/upload?${params.toString()}`));
-    xhr.withCredentials = !PocketAPI.getBackendUrl();
-    for (const [k, v] of Object.entries(PocketAPI.authHeaders())) {
-      xhr.setRequestHeader(k, v);
-    }
-    xhr.addEventListener("load", () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
-      } else {
-        let msg = `HTTP ${xhr.status}`;
-        try {
-          const parsed = JSON.parse(xhr.responseText || "{}");
-          if (parsed.error) msg = parsed.error;
-        } catch {
-          // ignore
-        }
-        reject(new Error(msg));
-      }
-    });
-    xhr.addEventListener("error", () => reject(new Error("Upload network error")));
-    xhr.send(file);
-  });
-}
-
 async function handleUploads(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
   closeSidebar();
+  if (state.uploadController) {
+    showToast("An upload batch is already running", "info");
+    return;
+  }
+
+  if (els.uploadProgress) {
+    els.uploadProgress.hidden = false;
+    els.uploadBar.style.width = "0%";
+    els.uploadPct.textContent = "0%";
+    els.uploadLabel.textContent = `Preparing ${files.length} ${files.length === 1 ? "file" : "files"}…`;
+  }
+
+  const controller = PocketAPI.uploadBatch(files, {
+    concurrency: 3,
+    buildUrl: (file) => {
+      const params = new URLSearchParams({
+        scope: state.scope,
+        dir: state.dir,
+        name: file.name,
+      });
+      return PocketAPI.apiUrl(`/api/admin/fs/upload?${params.toString()}`);
+    },
+    onUnauthorized: () => {
+      PocketAPI.clearToken();
+      window.location.replace("/admin-login.html");
+    },
+    onProgress: ({ total, completed, activeName, pct }) => {
+      if (!els.uploadProgress) return;
+      const currentNum = Math.min(total, completed + 1);
+      els.uploadLabel.textContent = total === 1
+        ? `Uploading: ${activeName}`
+        : `Uploading ${currentNum}/${total} files · ${activeName}`;
+      els.uploadPct.textContent = `${pct}%`;
+      els.uploadBar.style.width = `${pct}%`;
+    },
+  });
+  state.uploadController = controller;
+
   try {
-    for (const file of files) {
-      await uploadAdminFile(file);
+    const res = await controller.promise;
+    if (res.canceled) {
+      showToast(
+        res.uploaded > 0 ? `Canceled (${res.uploaded} uploaded before cancel)` : "Upload canceled",
+        "info",
+      );
+    } else if (res.failed === 0 && res.uploaded > 0) {
+      showToast(`Uploaded ${res.uploaded} ${res.uploaded === 1 ? "file" : "files"}`, "success");
+    } else if (res.uploaded > 0 && res.failed > 0) {
+      const firstErr = res.errors[0]?.error || "error";
+      showToast(`Uploaded ${res.uploaded}/${res.total} files (${res.failed} failed: ${firstErr})`, "error");
+    } else if (res.failed > 0) {
+      const firstErr = res.errors[0]?.error || "Upload failed";
+      showToast(`Upload failed: ${firstErr}`, "error");
     }
-    showToast(`Uploaded ${files.length} ${files.length === 1 ? "file" : "files"}`, "success");
     await loadRootDirectory();
-  } catch (err) {
-    showToast(`Upload failed: ${err.message}`, "error");
   } finally {
+    state.uploadController = null;
+    if (els.uploadProgress) {
+      els.uploadProgress.hidden = true;
+      els.uploadBar.style.width = "0%";
+    }
     els.uploadInput.value = "";
     els.uploadMobile.value = "";
   }
+}
+
+if (els.cancelUpload) {
+  els.cancelUpload.addEventListener("click", () => {
+    if (state.uploadController) state.uploadController.cancel();
+  });
 }
 
 els.menuBtn.addEventListener("click", openSidebar);

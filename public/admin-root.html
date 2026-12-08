@@ -185,6 +185,19 @@
           </div>
         </div>
 
+        <div class="upload-progress card" id="fs-upload-progress" hidden>
+          <div class="progress-head">
+            <span id="fs-upload-label">Uploading…</span>
+            <div class="topbar-actions">
+              <span id="fs-upload-pct">0%</span>
+              <button class="btn secondary small" id="fs-cancel-upload" type="button">Cancel</button>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-bar" id="fs-upload-bar"></div>
+          </div>
+        </div>
+
         <div class="fs-explorer-list list-view" id="fs-list"></div>
         <p class="empty-state" id="fs-empty" hidden>This folder is empty. Use + New File, + Folder, or Upload to add items.</p>
       </main>

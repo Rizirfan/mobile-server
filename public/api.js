@@ -365,6 +365,127 @@
     });
   }
 
+  function uploadBatch(fileList, { buildUrl, concurrency = 3, onProgress, onUnauthorized } = {}) {
+    const files = Array.from(fileList || []);
+    const activeXhrs = new Set();
+    let canceled = false;
+    let nextIdx = 0;
+    let completed = 0;
+    let uploaded = 0;
+    const errors = [];
+    const totalBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
+    const loadedByIndex = new Array(files.length).fill(0);
+
+    function emitProgress(activeName) {
+      if (typeof onProgress !== "function") return;
+      const loadedBytes = loadedByIndex.reduce((a, b) => a + b, 0);
+      const pct = totalBytes > 0
+        ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100))
+        : files.length > 0
+        ? Math.round((completed / files.length) * 100)
+        : 100;
+      onProgress({
+        total: files.length,
+        completed,
+        uploaded,
+        failed: errors.length,
+        activeCount: activeXhrs.size,
+        activeName: activeName || "",
+        loadedBytes,
+        totalBytes,
+        pct,
+      });
+    }
+
+    function sendOne(file, index) {
+      return new Promise((resolve) => {
+        if (canceled) {
+          resolve();
+          return;
+        }
+        const xhr = new XMLHttpRequest();
+        activeXhrs.add(xhr);
+        xhr.open("POST", buildUrl(file));
+        xhr.withCredentials = !getBackendUrl();
+        for (const [k, v] of Object.entries(authHeaders())) {
+          xhr.setRequestHeader(k, v);
+        }
+
+        xhr.upload.addEventListener("progress", (e) => {
+          if (!e.lengthComputable) return;
+          loadedByIndex[index] = Math.min(file.size || e.total, e.loaded);
+          emitProgress(file.name);
+        });
+
+        xhr.addEventListener("load", () => {
+          activeXhrs.delete(xhr);
+          if (xhr.status === 401) {
+            canceled = true;
+            for (const x of activeXhrs) x.abort();
+            if (typeof onUnauthorized === "function") onUnauthorized();
+            resolve();
+            return;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            loadedByIndex[index] = file.size || loadedByIndex[index];
+            uploaded += 1;
+          } else {
+            let msg = `HTTP ${xhr.status}`;
+            try {
+              const parsed = JSON.parse(xhr.responseText || "{}");
+              if (parsed.error) msg = parsed.error;
+            } catch {
+              if (xhr.responseText) msg = xhr.responseText;
+            }
+            errors.push({ file: file.name, error: msg });
+          }
+          completed += 1;
+          emitProgress(file.name);
+          resolve();
+        });
+
+        xhr.addEventListener("abort", () => {
+          activeXhrs.delete(xhr);
+          resolve();
+        });
+
+        xhr.addEventListener("error", () => {
+          activeXhrs.delete(xhr);
+          errors.push({ file: file.name, error: "Network error" });
+          completed += 1;
+          emitProgress(file.name);
+          resolve();
+        });
+
+        emitProgress(file.name);
+        xhr.send(file);
+      });
+    }
+
+    const promise = (async () => {
+      if (!files.length) return { total: 0, uploaded: 0, failed: 0, canceled: false, errors: [] };
+      const workers = Array.from({ length: Math.min(concurrency, files.length) }, async () => {
+        while (!canceled) {
+          const idx = nextIdx++;
+          if (idx >= files.length) break;
+          await sendOne(files[idx], idx);
+        }
+      });
+      await Promise.all(workers);
+      return { total: files.length, uploaded, failed: errors.length, canceled, errors };
+    })();
+
+    return {
+      promise,
+      cancel() {
+        canceled = true;
+        for (const xhr of Array.from(activeXhrs)) {
+          xhr.abort();
+        }
+      },
+    };
+  }
+
   window.PocketAPI = {
     normalizeBackendUrl,
     getBackendUrl,
@@ -387,5 +508,6 @@
     transcodeUrl,
     authHeaders,
     apiFetch,
+    uploadBatch,
   };
 })();
