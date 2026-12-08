@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to admin console</a>
   <div class="bg-grid" aria-hidden="true"></div>
 
   <div class="topbar-wrap">
@@ -14,9 +15,10 @@
       <div class="brand">
         <a href="/" class="brand-link">
           <span class="brand-logo" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
-              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <rect x="6" y="2.5" width="12" height="19" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></rect>
+              <rect x="8.5" y="5.5" width="7" height="10.5" rx="1.2" fill="currentColor" fill-opacity="0.22"></rect>
+              <circle cx="12" cy="18.3" r="0.9" fill="currentColor"></circle>
             </svg>
           </span>
           <span>PocketNode</span>
@@ -25,15 +27,26 @@
       </div>
 
       <div class="topbar-actions">
-        <button class="btn secondary small" id="admin-refresh" type="button">Refresh</button>
-        <a class="btn primary small" href="/vault.html">User Vault</a>
+        <button class="btn secondary small" id="admin-refresh" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          Refresh
+        </button>
+        <a class="btn primary small" href="/vault.html">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+          </svg>
+          User Vault
+        </a>
         <a class="btn secondary small" href="/">Home</a>
         <button class="btn secondary small danger" id="admin-logout" type="button">Sign out</button>
       </div>
     </header>
   </div>
 
-  <main class="container admin-container">
+  <main class="container admin-container" id="main-content">
     <section class="card admin-section">
       <div class="admin-section-head">
         <div>
@@ -45,19 +58,31 @@
 
       <div class="telemetry-rows admin-metrics">
         <div class="telemetry-cell">
-          <span class="label">Uptime</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><polyline points="12 7 12 12 15.5 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+            <span class="label">Uptime</span>
+          </div>
           <strong class="value" id="adm-uptime">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Free Storage</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><line x1="7" y1="14" x2="13" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line></svg>
+            <span class="label">Free Storage</span>
+          </div>
           <strong class="value" id="adm-storage">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Architecture</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect></svg>
+            <span class="label">Architecture</span>
+          </div>
           <strong class="value" id="adm-arch">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Build / FFmpeg</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></path></svg>
+            <span class="label">Build / FFmpeg</span>
+          </div>
           <strong class="value" id="adm-version">—</strong>
         </div>
       </div>

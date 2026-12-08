@@ -87,10 +87,33 @@ const els = {
 };
 
 const ICONS = {
-  folder: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`,
-  video: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polygon points="10 8.5 16 12 10 15.5 10 8.5"></polygon></svg>`,
-  audio: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`,
-  file: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`,
+  folder: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+    <path d="M6 18h36" stroke="currentColor" stroke-width="1.6" stroke-opacity="0.5"></path>
+    <rect x="11" y="23" width="14" height="3" rx="1.5" fill="currentColor" fill-opacity="0.45"></rect>
+  </svg>`,
+  video: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <rect x="5" y="10" width="38" height="28" rx="6" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2"></rect>
+    <rect x="9" y="14" width="4" height="4" rx="1" fill="currentColor" fill-opacity="0.45"></rect>
+    <rect x="9" y="22" width="4" height="4" rx="1" fill="currentColor" fill-opacity="0.45"></rect>
+    <rect x="9" y="30" width="4" height="4" rx="1" fill="currentColor" fill-opacity="0.45"></rect>
+    <rect x="35" y="14" width="4" height="4" rx="1" fill="currentColor" fill-opacity="0.45"></rect>
+    <rect x="35" y="22" width="4" height="4" rx="1" fill="currentColor" fill-opacity="0.45"></rect>
+    <rect x="35" y="30" width="4" height="4" rx="1" fill="currentColor" fill-opacity="0.45"></rect>
+    <polygon points="20 18 30 24 20 30 20 18" fill="currentColor" fill-opacity="0.9"></polygon>
+  </svg>`,
+  audio: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <circle cx="24" cy="24" r="17" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="2"></circle>
+    <circle cx="24" cy="24" r="6" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"></circle>
+    <circle cx="24" cy="24" r="2" fill="currentColor"></circle>
+    <path d="M13 15a14 14 0 0 1 11-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.65"></path>
+  </svg>`,
+  file: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <path d="M12 7h15l10 10v22a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+    <path d="M27 7v10h10" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+    <line x1="15" y1="24" x2="31" y2="24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-opacity="0.7"></line>
+    <line x1="15" y1="30" x2="26" y2="30" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-opacity="0.5"></line>
+  </svg>`,
 };
 
 function showToast(message, type = "info") {
@@ -350,7 +373,7 @@ function renderGrid(folders, files) {
     } else if (file.kind === "video") {
       thumb.innerHTML = `<div class="thumb-type video">${ICONS.video}<span class="icon-badge">Movie</span></div>`;
     } else if (file.kind === "audio") {
-      thumb.innerHTML = `<div class="thumb-type">${ICONS.audio}<span class="icon-badge">Audio</span></div>`;
+      thumb.innerHTML = `<div class="thumb-type audio">${ICONS.audio}<span class="icon-badge">Audio</span></div>`;
     } else {
       thumb.innerHTML = `<div class="thumb-type">${ICONS.file}<span class="icon-badge">File</span></div>`;
     }

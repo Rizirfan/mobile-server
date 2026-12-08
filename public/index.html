@@ -7,42 +7,71 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="bg-grid" aria-hidden="true"></div>
 
   <div class="topbar-wrap">
     <header class="topbar">
       <div class="brand">
         <span class="brand-logo" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
-            <line x1="12" y1="18" x2="12.01" y2="18"></line>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <rect x="6" y="2.5" width="12" height="19" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></rect>
+            <rect x="8.5" y="5.5" width="7" height="10.5" rx="1.2" fill="currentColor" fill-opacity="0.22"></rect>
+            <circle cx="12" cy="18.3" r="0.9" fill="currentColor"></circle>
           </svg>
         </span>
         <span>PocketNode</span>
       </div>
 
       <div class="topbar-actions">
-        <span class="badge" id="status-badge">
+        <span class="badge" id="status-badge" aria-live="polite">
           <span class="dot" id="status-dot"></span>
           <span id="status-text">Checking</span>
         </span>
-        <a class="btn secondary small" href="/admin-login.html">Admin</a>
-        <a class="btn primary small" href="/vault.html">User Vault</a>
+        <a class="btn secondary small" href="/admin-login.html">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+            <circle cx="12" cy="11" r="2" fill="currentColor"></circle>
+          </svg>
+          Admin
+        </a>
+        <a class="btn primary small" href="/vault.html">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+          </svg>
+          User Vault
+        </a>
       </div>
     </header>
   </div>
 
-  <main class="container home-minimal">
+  <main class="container home-minimal" id="main-content">
     <section class="card home-header-card">
       <div class="home-header-row">
         <div>
           <h1 class="home-title">Mobile Server</h1>
-          <p class="home-sub">Movies, photos, and file storage.</p>
+          <p class="home-sub">Simple, private storage for movies, photos, audio, and files.</p>
         </div>
         <div class="actions">
-          <a class="btn primary" href="/vault.html">User Vault</a>
-          <a class="btn secondary" href="/admin-login.html">Admin Console</a>
-          <a class="btn secondary" id="status-json-link" href="/api/status" target="_blank" rel="noopener">Status JSON</a>
+          <a class="btn primary" href="/vault.html">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+            </svg>
+            User Vault
+          </a>
+          <a class="btn secondary" href="/admin-login.html">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+              <path d="M9.5 11.5l1.8 1.8 3.5-3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+            Admin Console
+          </a>
+          <a class="btn secondary" id="status-json-link" href="/api/status" target="_blank" rel="noopener">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <polyline points="3 12 7 12 10 5 14 19 17 12 21 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>
+            </svg>
+            Status JSON
+          </a>
         </div>
       </div>
 
@@ -58,37 +87,91 @@
               autocomplete="url"
               spellcheck="false"
             />
-            <button class="btn primary small" type="submit">Connect</button>
+            <button class="btn primary small" type="submit">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.14-1.14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+              </svg>
+              Connect
+            </button>
             <button class="btn secondary small" id="backend-reset" type="button" hidden>Reset</button>
           </div>
         </form>
-        <p class="backend-hint" id="backend-hint">Checking connection…</p>
+        <p class="backend-hint" id="backend-hint" aria-live="polite">Checking connection…</p>
       </div>
 
       <div class="telemetry-rows home-metrics" aria-label="Server telemetry">
         <div class="telemetry-cell">
-          <span class="label">Status</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
+            <span class="label">Status</span>
+          </div>
           <strong class="value" id="metric-status">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Uptime</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8"></circle><polyline points="12 7 12 12 15.5 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></polyline></svg>
+            <span class="label">Uptime</span>
+          </div>
           <strong class="value" id="metric-uptime">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Free Storage</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><line x1="7" y1="14" x2="13" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></line><circle cx="17" cy="14" r="1" fill="currentColor"></circle></svg>
+            <span class="label">Free Storage</span>
+          </div>
           <strong class="value" id="metric-storage">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Arch</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
+            <span class="label">Arch</span>
+          </div>
           <strong class="value" id="metric-arch">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Host</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect><rect x="4" y="13" width="16" height="7" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"></rect></svg>
+            <span class="label">Host</span>
+          </div>
           <strong class="value" id="metric-host">—</strong>
         </div>
         <div class="telemetry-cell">
-          <span class="label">Port</span>
+          <div class="telemetry-head-row">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M8.5 16a5 5 0 0 1 7 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><circle cx="12" cy="19" r="1.2" fill="currentColor"></circle></svg>
+            <span class="label">Port</span>
+          </div>
           <strong class="value" id="metric-port">8080</strong>
+        </div>
+      </div>
+
+      <div class="quick-steps" aria-label="Quick start guide">
+        <div class="quick-step">
+          <span class="quick-step-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="7" y="2" width="10" height="20" rx="2.5" stroke="currentColor" stroke-width="1.8"></rect><circle cx="12" cy="18" r="1" fill="currentColor"></circle></svg>
+          </span>
+          <div>
+            <strong>1. Start on Mobile</strong>
+            Run <code>./start.sh</code> in Termux to launch the server &amp; tunnel.
+          </div>
+        </div>
+        <div class="quick-step">
+          <span class="quick-step-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.14-1.14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+          </span>
+          <div>
+            <strong>2. Connect URL</strong>
+            Paste the tunnel link above or open the printed link.
+          </div>
+        </div>
+        <div class="quick-step">
+          <span class="quick-step-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path></svg>
+          </span>
+          <div>
+            <strong>3. Browse &amp; Upload</strong>
+            Use <em>User Vault</em> for media or <em>Admin Console</em> for users.
+          </div>
         </div>
       </div>
 
