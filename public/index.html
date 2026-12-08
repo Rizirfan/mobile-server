@@ -46,7 +46,7 @@
           </svg>
         </div>
         <h1 class="home-hero-title">Your Personal Pocket Cloud</h1>
-        <p class="home-hero-sub">Stream movies, browse photos, and keep files close—served gently from your phone.</p>
+        <p class="home-hero-sub">Stream movies, browse photos, and keep files close—ready whenever you open the app.</p>
       </div>
 
       <div class="portal-grid">
@@ -73,53 +73,21 @@
           </div>
           <div class="portal-copy">
             <strong>Admin Console</strong>
-            <span>Inspect server status, manage accounts &amp; edit mobile root data.</span>
+            <span>Set server address, monitor health, manage accounts &amp; edit root data.</span>
           </div>
           <span class="portal-arrow" aria-hidden="true">Sign in →</span>
         </a>
       </div>
 
-      <div class="backend-bar home-connect-bar">
-        <form class="backend-form" id="backend-form">
-          <label class="backend-label" for="backend-url-input">Mobile Server Address</label>
-          <div class="backend-input-row">
-            <input
-              class="input"
-              type="text"
-              id="backend-url-input"
-              placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
-              autocomplete="url"
-              spellcheck="false"
-            />
-            <button class="btn primary small" type="submit">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.14-1.14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-              </svg>
-              Connect
-            </button>
-            <button class="btn secondary small" id="backend-reset" type="button" hidden>Reset</button>
-          </div>
-        </form>
-        <p class="backend-hint" id="backend-hint" aria-live="polite">Checking connection…</p>
-      </div>
+      <p class="home-status-note" id="home-status-note" aria-live="polite">Checking mobile server connection…</p>
     </section>
   </main>
 
   <script src="/config.js"></script>
   <script src="/api.js"></script>
   <script>
-    const backendForm = document.getElementById("backend-form");
-    const backendInput = document.getElementById("backend-url-input");
-    const backendReset = document.getElementById("backend-reset");
-    const backendHint = document.getElementById("backend-hint");
+    const statusNote = document.getElementById("home-status-note");
     let pollTimer = null;
-
-    function syncBackendUi() {
-      const current = PocketAPI.getBackendUrl();
-      backendInput.value = current;
-      backendReset.hidden = !PocketAPI.hasCustomBackendUrl();
-    }
 
     function schedulePoll(ms) {
       clearTimeout(pollTimer);
@@ -130,11 +98,18 @@
       const badge = document.getElementById("status-badge");
       const statusText = document.getElementById("status-text");
       const dot = document.getElementById("status-dot");
-      const target = PocketAPI.getBackendUrl();
 
       try {
-        const res = await PocketAPI.apiFetch("/api/status");
-        const contentType = res.headers.get("content-type") || "";
+        await PocketAPI.ensureBackendReady(false);
+        let res = await PocketAPI.apiFetch("/api/status");
+        let contentType = res.headers.get("content-type") || "";
+        if (!res.ok || !contentType.includes("application/json")) {
+          if (PocketAPI.getDiscoveryGistId()) {
+            await PocketAPI.ensureBackendReady(true);
+            res = await PocketAPI.apiFetch("/api/status");
+            contentType = res.headers.get("content-type") || "";
+          }
+        }
         if (!res.ok || !contentType.includes("application/json")) {
           throw new Error("Backend unavailable");
         }
@@ -146,46 +121,19 @@
         badge.classList.add("online");
         dot.classList.add("online");
         statusText.textContent = "Online";
-        backendHint.textContent = target
-          ? `Connected to ${target}`
-          : "Connected to your mobile server.";
+        statusNote.textContent = "Mobile server is online and ready to use.";
         schedulePoll(10000);
       } catch {
         badge.classList.remove("online");
         dot.classList.remove("online");
         statusText.textContent = "Offline";
-        backendHint.textContent = target
-          ? `Waiting for ${target} to come online…`
-          : "Enter your mobile server address above to connect.";
-        schedulePoll(4000);
+        statusNote.textContent = PocketAPI.getBackendUrl()
+          ? "Mobile server is currently offline — waiting for admin to start it."
+          : "Server not connected yet — ask your admin to configure the server address.";
+        schedulePoll(5000);
       }
     }
 
-    backendForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const raw = backendInput.value.trim();
-      if (!raw) {
-        PocketAPI.clearBackendUrl();
-        syncBackendUi();
-        refreshStatus();
-        return;
-      }
-      try {
-        PocketAPI.setBackendUrl(raw);
-        syncBackendUi();
-        refreshStatus();
-      } catch (err) {
-        backendHint.textContent = err.message || "Invalid mobile server address";
-      }
-    });
-
-    backendReset.addEventListener("click", () => {
-      PocketAPI.clearBackendUrl();
-      syncBackendUi();
-      refreshStatus();
-    });
-
-    syncBackendUi();
     refreshStatus();
   </script>
 </body>

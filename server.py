@@ -20,6 +20,7 @@ import threading
 import time
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from discovery import publish_discovery_url
 from user_db import DuplicateUserError, UserDB
 from vector_db import VectorDB
 
@@ -698,6 +699,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "used_bytes": usage.used,
                         "free_bytes": usage.free,
                     },
+                    "discovery": {
+                        "tunnel_url": (BASE_DIR / ".tunnel_url").read_text(encoding="utf-8").strip()
+                        if (BASE_DIR / ".tunnel_url").is_file()
+                        else "",
+                        "gist_id": os.environ.get("DISCOVERY_GIST_ID", "").strip(),
+                        "gist_configured": bool(
+                            os.environ.get("DISCOVERY_GIST_ID", "").strip()
+                            and os.environ.get("GITHUB_GIST_TOKEN", "").strip()
+                        ),
+                    },
                     "users": USER_DB.list_users(),
                 }
             )
@@ -1024,6 +1035,27 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     self._send_json({"error": "User not found"}, status=404)
                     return
                 self._send_json({"ok": True, "username": target_user})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/discovery":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                url = str(data.get("backend_url") or "").strip().rstrip("/")
+                if not url:
+                    tunnel_file = BASE_DIR / ".tunnel_url"
+                    if tunnel_file.is_file():
+                        url = tunnel_file.read_text(encoding="utf-8").strip()
+                if not url:
+                    raise ValueError("backend_url is required")
+                ok, msg = publish_discovery_url(url)
+                if not ok:
+                    self._send_json({"error": msg}, status=400)
+                    return
+                self._send_json({"ok": True, "backend_url": msg})
             except (ValueError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return

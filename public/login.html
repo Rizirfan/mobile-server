@@ -42,21 +42,9 @@
       </div>
 
       <h1 class="auth-title" id="auth-title">Sign in</h1>
-      <p class="auth-target" id="auth-target"></p>
+      <p class="auth-target" id="auth-target">Sign in or create an account to use the Vault.</p>
 
       <form id="login-form" class="auth-form">
-        <label id="backend-field" hidden>
-          <span>Mobile Backend URL</span>
-          <input
-            class="input"
-            type="text"
-            id="login-backend"
-            placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
-            autocomplete="url"
-            spellcheck="false"
-          />
-        </label>
-
         <label>
           <span>Username</span>
           <input class="input" type="text" id="login-user" value="admin" autocomplete="username" required />
@@ -89,8 +77,6 @@
     const modeSigninBtn = document.getElementById("mode-signin");
     const modeRegisterBtn = document.getElementById("mode-register");
     const authTitle = document.getElementById("auth-title");
-    const backendField = document.getElementById("backend-field");
-    const backendInput = document.getElementById("login-backend");
     const userInput = document.getElementById("login-user");
     const passInput = document.getElementById("login-pass");
     const confirmField = document.getElementById("confirm-field");
@@ -128,40 +114,15 @@
     modeSigninBtn.addEventListener("click", () => setAuthMode("signin"));
     modeRegisterBtn.addEventListener("click", () => setAuthMode("register"));
 
-    const isLikelyStaticHost = !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(
-      window.location.hostname
-    );
-
-    function renderTarget() {
-      const backendUrl = PocketAPI.getBackendUrl();
-      if (backendUrl) {
-        backendInput.value = backendUrl;
-        backendField.hidden = true;
-        targetEl.innerHTML = `Backend: <code>${backendUrl.replace(/</g, "&lt;")}</code> · <button class="inline-link-btn" id="change-backend-btn" type="button">Change</button>`;
-        document.getElementById("change-backend-btn").addEventListener("click", () => {
-          backendField.hidden = false;
-          backendInput.focus();
-        });
-      } else if (isLikelyStaticHost) {
-        backendField.hidden = false;
-        targetEl.textContent = "Enter your mobile backend URL (from ./start.sh on your phone) to continue.";
-      } else {
-        backendField.hidden = true;
-        targetEl.innerHTML = `Backend: <span>Same-origin</span> · <button class="inline-link-btn" id="change-backend-btn" type="button">Use remote</button>`;
-        document.getElementById("change-backend-btn").addEventListener("click", () => {
-          backendField.hidden = false;
-          backendInput.focus();
-        });
-      }
-    }
-
-    renderTarget();
-
     (async () => {
-      if (!PocketAPI.getBackendUrl() && isLikelyStaticHost) return;
       try {
-        const res = await PocketAPI.apiFetch("/api/auth/me");
-        if (res.ok) {
+        await PocketAPI.ensureBackendReady(false);
+        let res = await PocketAPI.apiFetch("/api/auth/me");
+        if (!res.ok && PocketAPI.getDiscoveryGistId()) {
+          await PocketAPI.ensureBackendReady(true);
+          res = await PocketAPI.apiFetch("/api/auth/me");
+        }
+        if (res.ok && (res.headers.get("content-type") || "").includes("application/json")) {
           const data = await res.json();
           if (data.allow_registration === false) {
             modeTabs.hidden = true;
@@ -187,26 +148,6 @@
       e.preventDefault();
       errEl.hidden = true;
 
-      if (!backendField.hidden) {
-        const rawUrl = backendInput.value.trim();
-        if (rawUrl) {
-          try {
-            PocketAPI.setBackendUrl(rawUrl);
-          } catch (err) {
-            errEl.textContent = err.message || "Invalid mobile backend URL";
-            errEl.hidden = false;
-            return;
-          }
-        } else if (isLikelyStaticHost) {
-          errEl.textContent = "Paste your mobile backend URL first (e.g. https://xxxx.trycloudflare.com).";
-          errEl.hidden = false;
-          backendInput.focus();
-          return;
-        } else {
-          PocketAPI.clearBackendUrl();
-        }
-      }
-
       const username = userInput.value.trim();
       const password = passInput.value;
       const isRegister = authMode === "register";
@@ -226,22 +167,31 @@
         }
       }
 
-      const activeBackend = PocketAPI.getBackendUrl();
       submitBtn.disabled = true;
       submitBtn.textContent = isRegister ? "Creating account…" : "Signing in…";
 
       try {
+        await PocketAPI.ensureBackendReady(false);
         const endpoint = isRegister ? "/api/auth/register" : "/api/auth/login";
         const body = isRegister
           ? { username, password, confirm_password: confirmInput.value }
           : { username, password };
 
-        const res = await PocketAPI.apiFetch(endpoint, {
+        let res = await PocketAPI.apiFetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        const contentType = res.headers.get("content-type") || "";
+        let contentType = res.headers.get("content-type") || "";
+        if (!contentType.includes("application/json") && PocketAPI.getDiscoveryGistId()) {
+          await PocketAPI.ensureBackendReady(true);
+          res = await PocketAPI.apiFetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          contentType = res.headers.get("content-type") || "";
+        }
         const data = contentType.includes("application/json")
           ? await res.json().catch(() => ({}))
           : {};
@@ -252,12 +202,14 @@
           window.location.replace("/vault.html");
           return;
         }
-        errEl.textContent = data.error || (isRegister ? "Registration failed" : "Invalid credentials or backend not connected");
+        errEl.textContent =
+          data.error ||
+          (contentType.includes("application/json")
+            ? isRegister ? "Registration failed" : "Invalid username or password"
+            : "Mobile server is offline or not configured by the admin yet.");
         errEl.hidden = false;
       } catch {
-        errEl.textContent = activeBackend
-          ? "Cannot reach mobile backend — make sure ./start.sh is running on your phone."
-          : "Connection error — enter your mobile backend URL above.";
+        errEl.textContent = "Mobile server is currently offline — ask your admin to start it.";
         errEl.hidden = false;
       } finally {
         submitBtn.disabled = false;

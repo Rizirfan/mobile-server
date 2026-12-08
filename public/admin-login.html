@@ -112,6 +112,8 @@
     renderTarget();
 
     (async () => {
+      await PocketAPI.ensureBackendReady(false);
+      renderTarget();
       if (!PocketAPI.getBackendUrl() && isLikelyStaticHost) return;
       try {
         const res = await PocketAPI.apiFetch("/api/auth/me");

@@ -11,6 +11,8 @@ import threading
 import time
 from urllib.parse import quote
 
+from discovery import publish_discovery_url
+
 BASE_DIR = Path(__file__).resolve().parent
 ENV_FILE = BASE_DIR / ".env"
 SERVER_SCRIPT = BASE_DIR / "server.py"
@@ -164,6 +166,12 @@ def print_tunnel_banner(provider: str, url: str, frontend_url: str) -> None:
         TUNNEL_URL_FILE.write_text(f"{url}\n", encoding="utf-8")
     except OSError:
         pass
+    if os.environ.get("DISCOVERY_GIST_ID", "").strip() and os.environ.get("GITHUB_GIST_TOKEN", "").strip():
+        ok, msg = publish_discovery_url(url)
+        if ok:
+            print(f"[Discovery] Published active URL to Gist ({os.environ['DISCOVERY_GIST_ID']})", flush=True)
+        else:
+            print(f"[Discovery] Could not publish URL to Gist: {msg}", flush=True)
     print("", flush=True)
     print("============================================================", flush=True)
     print(f"[Tunnel] Mobile backend LIVE via {provider} (100% free)", flush=True)

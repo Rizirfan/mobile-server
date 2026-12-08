@@ -127,6 +127,32 @@
       </div>
     </section>
 
+    <section class="card admin-section">
+      <div class="admin-section-head">
+        <div>
+          <h2 class="section-title">Mobile Server Address</h2>
+          <p class="home-sub" id="adm-discovery-hint">Manage the mobile backend address used by the web app.</p>
+        </div>
+        <span class="badge" id="adm-discovery-badge">Auto-sync: —</span>
+      </div>
+
+      <form class="backend-form" id="adm-server-form">
+        <div class="backend-input-row">
+          <input
+            class="input"
+            type="text"
+            id="adm-server-url-input"
+            placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
+            autocomplete="url"
+            spellcheck="false"
+          />
+          <button class="btn secondary small" type="submit">Save Locally</button>
+          <button class="btn primary small" id="adm-publish-btn" type="button">Publish to Users</button>
+          <button class="btn secondary small" id="adm-copy-link-btn" type="button">Copy User Link</button>
+        </div>
+      </form>
+    </section>
+
     <section class="card admin-section admin-launch-card">
       <div class="admin-section-head">
         <div>

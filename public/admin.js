@@ -15,6 +15,12 @@ const els = {
   storageDetail: document.getElementById("adm-storage-detail"),
   mediaRoot: document.getElementById("adm-media-root"),
   rootPreview: document.getElementById("adm-root-preview"),
+  discoveryHint: document.getElementById("adm-discovery-hint"),
+  discoveryBadge: document.getElementById("adm-discovery-badge"),
+  serverForm: document.getElementById("adm-server-form"),
+  serverUrlInput: document.getElementById("adm-server-url-input"),
+  publishBtn: document.getElementById("adm-publish-btn"),
+  copyLinkBtn: document.getElementById("adm-copy-link-btn"),
   usersCountBadge: document.getElementById("users-count-badge"),
   userList: document.getElementById("admin-user-list"),
   usersEmpty: document.getElementById("admin-users-empty"),
@@ -205,6 +211,24 @@ async function loadAdminOverview() {
       els.rootPreview.textContent = `Root folder: ${stg.admin_root} — full CRUD for files, folders, and text configs.`;
     }
 
+    const disc = data.discovery || {};
+    const activeAddr = PocketAPI.getBackendUrl() || disc.tunnel_url || "";
+    if (els.serverUrlInput && !els.serverUrlInput.value) {
+      els.serverUrlInput.value = activeAddr;
+    }
+    if (els.discoveryBadge) {
+      els.discoveryBadge.textContent = disc.gist_configured ? "Auto-sync: On" : "Auto-sync: Manual";
+      els.discoveryBadge.classList.toggle("online", Boolean(disc.gist_configured));
+    }
+    if (els.discoveryHint) {
+      els.discoveryHint.textContent = disc.gist_configured
+        ? `Users auto-connect via Gist (${disc.gist_id}). Publish here or restart ./start.sh to update everyone.`
+        : "Set BACKEND_URL or DISCOVERY_GIST_ID in Render so users connect automatically without pasting a URL.";
+    }
+    if (els.publishBtn) {
+      els.publishBtn.disabled = !disc.gist_configured;
+    }
+
     renderUsers(data);
   } catch {
     showToast("Connection error while loading admin console", "error");
@@ -252,4 +276,64 @@ document.addEventListener("keydown", (e) => {
   if (!els.deleteModal.hidden && e.key === "Escape") closeDeleteModal();
 });
 
-loadAdminOverview();
+if (els.serverForm) {
+  els.serverForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const raw = els.serverUrlInput.value.trim();
+    if (!raw) {
+      PocketAPI.clearBackendUrl();
+      showToast("Cleared saved server address", "info");
+      return;
+    }
+    try {
+      const normalized = PocketAPI.setBackendUrl(raw);
+      els.serverUrlInput.value = normalized;
+      showToast("Saved server address for this browser", "success");
+      loadAdminOverview();
+    } catch (err) {
+      showToast(err.message || "Invalid server address", "error");
+    }
+  });
+}
+
+if (els.publishBtn) {
+  els.publishBtn.addEventListener("click", async () => {
+    const raw = els.serverUrlInput.value.trim();
+    els.publishBtn.disabled = true;
+    try {
+      const res = await PocketAPI.apiFetch("/api/admin/discovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backend_url: raw }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data.backend_url) els.serverUrlInput.value = data.backend_url;
+        showToast("Published server address to all users", "success");
+      } else {
+        showToast(data.error || "Could not publish server address", "error");
+      }
+    } finally {
+      els.publishBtn.disabled = false;
+    }
+  });
+}
+
+if (els.copyLinkBtn) {
+  els.copyLinkBtn.addEventListener("click", async () => {
+    const addr = PocketAPI.normalizeBackendUrl(els.serverUrlInput.value.trim()) || PocketAPI.getBackendUrl();
+    const userUrl = PocketAPI.getDiscoveryGistId()
+      ? `${window.location.origin}/`
+      : addr
+      ? `${window.location.origin}/?backend=${encodeURIComponent(addr)}`
+      : `${window.location.origin}/`;
+    try {
+      await navigator.clipboard.writeText(userUrl);
+      showToast("Copied direct user web app link", "success");
+    } catch {
+      showToast(userUrl, "info");
+    }
+  });
+}
+
+PocketAPI.ensureBackendReady(false).then(() => loadAdminOverview());

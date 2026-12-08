@@ -690,4 +690,4 @@ document.addEventListener("keydown", (e) => {
 els.sortSelect.value = state.sort;
 syncScopeButtons();
 applyViewMode();
-loadRootDirectory();
+PocketAPI.ensureBackendReady(false).then(() => loadRootDirectory());

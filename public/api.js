@@ -1,6 +1,10 @@
 (function () {
   const BACKEND_KEY = "pn_backend_url";
+  const DISCOVERY_KEY = "pn_discovered_backend_url";
+  const GIST_ID_KEY = "pn_discovery_gist_id";
   const TOKEN_PREFIX = "pn_auth_token:";
+  let lastDiscoveryAt = 0;
+  let inflightDiscovery = null;
 
   function normalizeBackendUrl(raw) {
     let val = String(raw || "").trim();
@@ -21,10 +25,18 @@
   function applyQueryOverride() {
     try {
       const params = new URLSearchParams(window.location.search);
+      const rawGist = params.get("gist");
+      if (rawGist !== null) {
+        const cleanGist = rawGist.trim();
+        if (cleanGist) localStorage.setItem(GIST_ID_KEY, cleanGist);
+        else localStorage.removeItem(GIST_ID_KEY);
+      }
+
       const raw = params.get("backend");
       if (raw === null) return;
       if (raw.trim() === "" || raw.trim().toLowerCase() === "local" || raw.trim().toLowerCase() === "reset") {
         localStorage.removeItem(BACKEND_KEY);
+        localStorage.removeItem(DISCOVERY_KEY);
       } else {
         const normalized = normalizeBackendUrl(raw);
         if (normalized) localStorage.setItem(BACKEND_KEY, normalized);
@@ -41,9 +53,23 @@
     return normalizeBackendUrl(cfg.BACKEND_URL || "");
   }
 
+  function getDiscoveryGistId() {
+    const cfg = window.POCKETNODE_CONFIG || {};
+    return String(localStorage.getItem(GIST_ID_KEY) || cfg.DISCOVERY_GIST_ID || "").trim();
+  }
+
+  function setDiscoveryGistId(gistId) {
+    const clean = String(gistId || "").trim();
+    if (clean) localStorage.setItem(GIST_ID_KEY, clean);
+    else localStorage.removeItem(GIST_ID_KEY);
+  }
+
   function getBackendUrl() {
-    const stored = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
-    return stored || getConfiguredDefault();
+    const manual = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
+    if (manual) return manual;
+    const discovered = normalizeBackendUrl(localStorage.getItem(DISCOVERY_KEY) || "");
+    if (discovered) return discovered;
+    return getConfiguredDefault();
   }
 
   function hasCustomBackendUrl() {
@@ -53,7 +79,7 @@
   function setBackendUrl(raw) {
     const normalized = normalizeBackendUrl(raw);
     if (!normalized) {
-      throw new Error("Enter a valid http:// or https:// backend URL");
+      throw new Error("Enter a valid http:// or https:// server address");
     }
     localStorage.setItem(BACKEND_KEY, normalized);
     return normalized;
@@ -61,6 +87,48 @@
 
   function clearBackendUrl() {
     localStorage.removeItem(BACKEND_KEY);
+    localStorage.removeItem(DISCOVERY_KEY);
+  }
+
+  async function ensureBackendReady(forceRefresh = false) {
+    const gistId = getDiscoveryGistId();
+    if (!gistId) return getBackendUrl();
+    if (hasCustomBackendUrl() && !forceRefresh) return getBackendUrl();
+
+    const now = Date.now();
+    if (!forceRefresh && getBackendUrl() && now - lastDiscoveryAt < 20000) {
+      return getBackendUrl();
+    }
+    if (inflightDiscovery) return inflightDiscovery;
+
+    inflightDiscovery = (async () => {
+      try {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          cache: "no-store",
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        if (!res.ok) return getBackendUrl();
+        const data = await res.json();
+        const files = data.files || {};
+        const entry = files["pocketnode.json"] || Object.values(files)[0];
+        if (entry && entry.content) {
+          const parsed = JSON.parse(entry.content);
+          const discovered = normalizeBackendUrl(parsed.backend_url || "");
+          if (discovered) {
+            localStorage.setItem(DISCOVERY_KEY, discovered);
+            if (forceRefresh) localStorage.removeItem(BACKEND_KEY);
+            lastDiscoveryAt = Date.now();
+          }
+        }
+      } catch {
+        // Keep existing cached URL if GitHub Gist is unreachable
+      } finally {
+        inflightDiscovery = null;
+      }
+      return getBackendUrl();
+    })();
+
+    return inflightDiscovery;
   }
 
   function tokenStorageKey() {
@@ -143,9 +211,12 @@
     normalizeBackendUrl,
     getBackendUrl,
     getConfiguredDefault,
+    getDiscoveryGistId,
+    setDiscoveryGistId,
     hasCustomBackendUrl,
     setBackendUrl,
     clearBackendUrl,
+    ensureBackendReady,
     getToken,
     setToken,
     clearToken,
