@@ -73,11 +73,7 @@ let lastFrontendBase = "";
 
 const PAGE_TITLES = {
   overview: "Dashboard",
-  server: "Server & system",
-  storage: "Storage volumes",
-  data: "Data & automation",
-  address: "Server address",
-  accounts: "Registered accounts",
+  accounts: "Accounts",
 };
 
 function setPage(page, { updateHash = true, scroll = true } = {}) {
