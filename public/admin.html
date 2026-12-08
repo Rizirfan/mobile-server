@@ -105,6 +105,35 @@
     <section class="card admin-section">
       <div class="admin-section-head">
         <div>
+          <h2 class="section-title">Root Data Folder (CRUD)</h2>
+          <p class="home-sub" id="fs-root-label">Create, read, edit, rename, and delete files &amp; folders on mobile.</p>
+        </div>
+        <div class="fs-scope-tabs" role="tablist" aria-label="Root folder scope">
+          <button class="tab active" id="scope-mobile-btn" data-scope="mobile" type="button">Mobile Root</button>
+          <button class="tab" id="scope-media-btn" data-scope="media" type="button">Media Root</button>
+        </div>
+      </div>
+
+      <div class="fs-toolbar">
+        <div class="breadcrumbs" id="fs-breadcrumbs"></div>
+        <div class="fs-toolbar-actions">
+          <input class="input fs-filter-input" type="search" id="fs-filter-input" placeholder="Filter folder…" aria-label="Filter root folder" />
+          <button class="btn secondary small" id="fs-new-file-btn" type="button">+ New File</button>
+          <button class="btn secondary small" id="fs-new-folder-btn" type="button">+ New Folder</button>
+          <label class="btn primary small upload-btn">
+            Upload
+            <input type="file" id="fs-upload-input" multiple hidden />
+          </label>
+        </div>
+      </div>
+
+      <div class="admin-user-list" id="fs-list"></div>
+      <p class="empty-state" id="fs-empty" hidden>This folder is empty.</p>
+    </section>
+
+    <section class="card admin-section">
+      <div class="admin-section-head">
+        <div>
           <h2 class="section-title">Registered Accounts</h2>
           <p class="home-sub" id="users-summary">Managing accounts stored in SQLite user database.</p>
         </div>
@@ -116,7 +145,51 @@
     </section>
   </main>
 
-  <!-- Delete User Modal -->
+  <!-- Create / Edit File Modal -->
+  <div class="modal" id="fs-editor-modal" hidden>
+    <div class="modal-backdrop" id="fs-editor-bg"></div>
+    <form class="modal-dialog card fs-editor-dialog" id="fs-editor-form">
+      <div class="modal-header">
+        <strong class="modal-title" id="fs-editor-title">New File</strong>
+        <button class="btn secondary small" id="fs-editor-cancel" type="button">Cancel</button>
+      </div>
+      <div class="fs-editor-fields">
+        <input class="input" type="text" id="fs-editor-name" placeholder="Filename (e.g. notes.txt, config.json)" required />
+        <textarea class="input fs-editor-textarea" id="fs-editor-content" rows="12" placeholder="File contents…"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn primary small" id="fs-editor-save" type="submit">Save File</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Admin New Folder Modal -->
+  <div class="modal" id="fs-mkdir-modal" hidden>
+    <div class="modal-backdrop" id="fs-mkdir-bg"></div>
+    <form class="modal-dialog card dialog-box" id="fs-mkdir-form">
+      <h2 class="dialog-title">Create folder</h2>
+      <input class="input" type="text" id="fs-mkdir-input" placeholder="Folder name" required />
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="fs-mkdir-cancel" type="button">Cancel</button>
+        <button class="btn primary small" type="submit">Create</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Admin Rename Modal -->
+  <div class="modal" id="fs-rename-modal" hidden>
+    <div class="modal-backdrop" id="fs-rename-bg"></div>
+    <form class="modal-dialog card dialog-box" id="fs-rename-form">
+      <h2 class="dialog-title">Rename item</h2>
+      <input class="input" type="text" id="fs-rename-input" placeholder="New name" required />
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="fs-rename-cancel" type="button">Cancel</button>
+        <button class="btn primary small" type="submit">Rename</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Delete Item / User Modal -->
   <div class="modal" id="user-delete-modal" hidden>
     <div class="modal-backdrop" id="user-delete-bg"></div>
     <div class="modal-dialog card dialog-box">

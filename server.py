@@ -103,6 +103,26 @@ load_dotenv(ENV_FILE)
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8080"))
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
+
+
+def resolve_admin_root() -> Path:
+    configured = os.environ.get("ADMIN_ROOT_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    android_shared = Path("/storage/emulated/0")
+    if android_shared.is_dir():
+        return android_shared.resolve()
+    return MEDIA_ROOT
+
+
+ADMIN_ROOT = resolve_admin_root()
+EDITABLE_TEXT_EXTS = {
+    ".txt", ".md", ".markdown", ".json", ".csv", ".tsv", ".log",
+    ".py", ".js", ".ts", ".jsx", ".tsx", ".css", ".html", ".htm",
+    ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".sh",
+    ".env", ".srt", ".vtt", ".sql",
+}
+MAX_EDIT_BYTES = 1024 * 1024
 VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
 VECTOR_DB = VectorDB(VECTOR_DB_PATH)
 AUTH_DB_PATH = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "users.db"))).expanduser().resolve()
@@ -143,13 +163,53 @@ def verify_session_token(token: str) -> str | None:
     return None
 
 
+def safe_scoped_path(root: Path, rel_path: str) -> Path:
+    """Resolve a relative path inside root, rejecting path traversal."""
+    cleaned = unquote(rel_path).lstrip("/").replace("\\", "/")
+    candidate = (root / cleaned).resolve()
+    if candidate != root and root not in candidate.parents:
+        raise PermissionError("Path outside allowed root")
+    return candidate
+
+
 def safe_media_path(rel_path: str) -> Path:
     """Resolve a relative path inside MEDIA_ROOT, rejecting path traversal."""
-    cleaned = unquote(rel_path).lstrip("/").replace("\\", "/")
-    candidate = (MEDIA_ROOT / cleaned).resolve()
-    if candidate != MEDIA_ROOT and MEDIA_ROOT not in candidate.parents:
-        raise PermissionError("Path outside media root")
-    return candidate
+    return safe_scoped_path(MEDIA_ROOT, rel_path)
+
+
+def admin_root_for_scope(scope: str) -> Path:
+    return MEDIA_ROOT if (scope or "").strip().lower() == "media" else ADMIN_ROOT
+
+
+def is_editable_text_file(path: Path, size: int) -> bool:
+    if size > MAX_EDIT_BYTES:
+        return False
+    ext = path.suffix.lower()
+    return ext in EDITABLE_TEXT_EXTS or ext == ""
+
+
+def sync_media_vector_after_write(target: Path) -> None:
+    try:
+        target.relative_to(MEDIA_ROOT)
+    except ValueError:
+        return
+    if target.is_file():
+        VECTOR_DB.index_file(MEDIA_ROOT, target, classify_file(target))
+
+
+def sync_media_state_after_delete(target: Path, was_dir: bool) -> None:
+    try:
+        rel = target.relative_to(MEDIA_ROOT).as_posix()
+    except ValueError:
+        return
+    if not rel or rel == ".":
+        return
+    if was_dir:
+        USER_DB.delete_folder_tree(rel)
+        VECTOR_DB.delete_prefix(f"file:{rel}/")
+    else:
+        USER_DB.delete_file_record(rel)
+        VECTOR_DB.delete(f"file:{rel}")
 
 
 def classify_file(path: Path) -> str:
@@ -633,6 +693,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     },
                     "storage": {
                         "media_root": str(MEDIA_ROOT),
+                        "admin_root": str(ADMIN_ROOT),
                         "total_bytes": usage.total,
                         "used_bytes": usage.used,
                         "free_bytes": usage.free,
@@ -640,6 +701,132 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "users": USER_DB.list_users(),
                 }
             )
+            return
+
+        if route == "/api/admin/fs/list":
+            if not self._require_admin_json():
+                return
+            scope = query.get("scope", ["mobile"])[0]
+            rel_dir = query.get("dir", [""])[0]
+            root = admin_root_for_scope(scope)
+            try:
+                target_dir = safe_scoped_path(root, rel_dir)
+            except PermissionError:
+                self._send_json({"error": "Invalid directory"}, status=403)
+                return
+            if not target_dir.is_dir():
+                self._send_json({"error": "Directory not found"}, status=404)
+                return
+
+            folders = []
+            files = []
+            try:
+                entries = sorted(
+                    target_dir.iterdir(),
+                    key=lambda p: (not p.is_dir(), p.name.lower()),
+                )
+            except OSError as exc:
+                self._send_json({"error": f"Cannot read directory: {exc}"}, status=403)
+                return
+
+            for entry in entries:
+                if ".uploading." in entry.name:
+                    continue
+                try:
+                    rel = entry.relative_to(root).as_posix()
+                    stat = entry.stat()
+                    if entry.is_dir():
+                        folders.append(
+                            {
+                                "name": entry.name,
+                                "path": rel,
+                                "modified": int(stat.st_mtime),
+                            }
+                        )
+                    elif entry.is_file():
+                        kind = classify_file(entry)
+                        files.append(
+                            {
+                                "name": entry.name,
+                                "path": rel,
+                                "kind": kind,
+                                "size": stat.st_size,
+                                "modified": int(stat.st_mtime),
+                                "editable": is_editable_text_file(entry, stat.st_size),
+                                "url": f"/api/admin/fs/raw?scope={quote(scope)}&path={quote(rel)}",
+                            }
+                        )
+                except OSError:
+                    continue
+
+            usage = shutil.disk_usage(root)
+            current_rel = "" if target_dir == root else target_dir.relative_to(root).as_posix()
+            self._send_json(
+                {
+                    "scope": "media" if root == MEDIA_ROOT else "mobile",
+                    "root": str(root),
+                    "dir": current_rel,
+                    "folders": folders,
+                    "files": files,
+                    "storage": {
+                        "total_bytes": usage.total,
+                        "used_bytes": usage.used,
+                        "free_bytes": usage.free,
+                    },
+                }
+            )
+            return
+
+        if route == "/api/admin/fs/read":
+            if not self._require_admin_json():
+                return
+            scope = query.get("scope", ["mobile"])[0]
+            rel_path = query.get("path", [""])[0]
+            root = admin_root_for_scope(scope)
+            try:
+                target = safe_scoped_path(root, rel_path)
+            except PermissionError:
+                self._send_json({"error": "Invalid path"}, status=403)
+                return
+            if not target.is_file():
+                self._send_json({"error": "File not found"}, status=404)
+                return
+            size = target.stat().st_size
+            if size > MAX_EDIT_BYTES:
+                self._send_json({"error": "File is too large to edit in browser (max 1 MB)"}, status=413)
+                return
+            try:
+                content = target.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                self._send_json({"error": "Binary file cannot be edited as UTF-8 text"}, status=415)
+                return
+            except OSError as exc:
+                self._send_json({"error": f"Cannot read file: {exc}"}, status=403)
+                return
+            self._send_json(
+                {
+                    "scope": "media" if root == MEDIA_ROOT else "mobile",
+                    "path": target.relative_to(root).as_posix(),
+                    "name": target.name,
+                    "size": size,
+                    "content": content,
+                }
+            )
+            return
+
+        if route == "/api/admin/fs/raw":
+            if not self._require_admin_json():
+                return
+            scope = query.get("scope", ["mobile"])[0]
+            rel_path = query.get("path", [""])[0]
+            root = admin_root_for_scope(scope)
+            try:
+                target = safe_scoped_path(root, rel_path)
+            except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            download = query.get("download", ["0"])[0] == "1"
+            self._stream_media_file(target, download=download)
             return
 
         if route == "/api/media":
@@ -829,6 +1016,182 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": True, "username": target_user})
             except (ValueError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/fs/mkdir":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                scope = str(data.get("scope") or "mobile")
+                parent_rel = str(data.get("dir") or "")
+                folder_name = sanitize_filename(str(data.get("name") or ""))
+                root = admin_root_for_scope(scope)
+                parent_dir = safe_scoped_path(root, parent_rel)
+                target = safe_scoped_path(root, f"{parent_rel}/{folder_name}" if parent_rel else folder_name)
+                if not parent_dir.is_dir():
+                    self._send_json({"error": "Parent directory not found"}, status=404)
+                    return
+                target.mkdir(exist_ok=True)
+                self._send_json({"ok": True, "path": target.relative_to(root).as_posix()})
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/fs/write":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body(max_bytes=2 * 1024 * 1024)
+                scope = str(data.get("scope") or "mobile")
+                rel_path = str(data.get("path") or "").strip()
+                content = str(data.get("content") if data.get("content") is not None else "")
+                if not rel_path:
+                    raise ValueError("path is required")
+                root = admin_root_for_scope(scope)
+                target = safe_scoped_path(root, rel_path)
+                if target == root or target.is_dir():
+                    raise ValueError("Invalid target file path")
+                sanitize_filename(target.name)
+                if not target.parent.is_dir():
+                    self._send_json({"error": "Parent directory not found"}, status=404)
+                    return
+                tmp_dest = target.with_name(f".{target.name}.uploading.{secrets.token_hex(4)}")
+                try:
+                    tmp_dest.write_text(content, encoding="utf-8")
+                    tmp_dest.replace(target)
+                finally:
+                    if tmp_dest.exists():
+                        tmp_dest.unlink(missing_ok=True)
+                sync_media_vector_after_write(target)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "path": target.relative_to(root).as_posix(),
+                        "size": target.stat().st_size,
+                    }
+                )
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/fs/rename":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                scope = str(data.get("scope") or "mobile")
+                rel_path = str(data.get("path") or "").strip()
+                new_name = sanitize_filename(str(data.get("new_name") or ""))
+                root = admin_root_for_scope(scope)
+                src = safe_scoped_path(root, rel_path)
+                if src == root:
+                    raise ValueError("Cannot rename root directory")
+                if not src.exists():
+                    self._send_json({"error": "Item not found"}, status=404)
+                    return
+                dest = src.with_name(new_name)
+                if safe_scoped_path(root, dest.relative_to(root).as_posix()) != dest:
+                    raise PermissionError("Invalid target path")
+                if dest.exists():
+                    self._send_json({"error": "An item with that name already exists"}, status=409)
+                    return
+                was_dir = src.is_dir()
+                src.rename(dest)
+                sync_media_state_after_delete(src, was_dir)
+                if was_dir:
+                    threading.Thread(
+                        target=VECTOR_DB.sync_vault,
+                        args=(MEDIA_ROOT, classify_file),
+                        daemon=True,
+                    ).start()
+                else:
+                    sync_media_vector_after_write(dest)
+                self._send_json({"ok": True, "path": dest.relative_to(root).as_posix()})
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/fs/delete":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                scope = str(data.get("scope") or "mobile")
+                rel_path = str(data.get("path") or "").strip()
+                root = admin_root_for_scope(scope)
+                target = safe_scoped_path(root, rel_path)
+                if target == root:
+                    self._send_json({"error": "Cannot delete root directory"}, status=400)
+                    return
+                if not target.exists():
+                    self._send_json({"error": "Not found"}, status=404)
+                    return
+                was_dir = target.is_dir()
+                if was_dir:
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+                sync_media_state_after_delete(target, was_dir)
+                self._send_json({"ok": True})
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/fs/upload":
+            if not self._require_admin_json():
+                return
+            scope = query.get("scope", ["mobile"])[0]
+            rel_dir = query.get("dir", [""])[0]
+            raw_name = query.get("name", [""])[0]
+            root = admin_root_for_scope(scope)
+            try:
+                length = int(self.headers.get("Content-Length", "-1"))
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._send_json({"error": "Content-Length header required"}, status=411)
+                return
+            try:
+                filename = sanitize_filename(raw_name)
+                target_dir = safe_scoped_path(root, rel_dir)
+                if not target_dir.is_dir():
+                    self.close_connection = True
+                    self._send_json({"error": "Target directory not found"}, status=404)
+                    return
+                dest = safe_scoped_path(root, f"{rel_dir}/{filename}" if rel_dir else filename)
+                tmp_dest = dest.with_name(f".{dest.name}.uploading.{secrets.token_hex(4)}")
+            except (ValueError, PermissionError) as exc:
+                self.close_connection = True
+                self._send_json({"error": str(exc)}, status=400)
+                return
+
+            remaining = length
+            try:
+                with tmp_dest.open("wb") as out:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
+                        if not chunk:
+                            raise IOError("Upload interrupted before Content-Length reached")
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                tmp_dest.replace(dest)
+                sync_media_vector_after_write(dest)
+            except Exception as exc:
+                if tmp_dest.exists():
+                    tmp_dest.unlink(missing_ok=True)
+                self._send_json({"error": f"Upload failed: {exc}"}, status=500)
+                return
+
+            self._send_json(
+                {
+                    "ok": True,
+                    "name": dest.name,
+                    "path": dest.relative_to(root).as_posix(),
+                    "size": dest.stat().st_size,
+                },
+                status=201,
+            )
             return
 
         if route == "/api/auth/logout":
@@ -1071,6 +1434,7 @@ def main() -> None:
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
     print(f"Static root: {PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
+    print(f"Admin root:  {ADMIN_ROOT}", flush=True)
     print(f"Vector DB:   {VECTOR_DB_PATH}", flush=True)
     print(f"Auth DB:     {AUTH_DB_PATH}", flush=True)
     try:
