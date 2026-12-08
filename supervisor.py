@@ -547,8 +547,9 @@ def main() -> None:
     server_proc: subprocess.Popen | None = None
     tunnel_proc: subprocess.Popen | None = None
 
-    def handle_exit(_signum, _frame) -> None:
+    def handle_exit(signum, _frame) -> None:
         nonlocal stopping
+        print(f"\n[Supervisor] Received signal {signum}; shutting down...", flush=True)
         stopping = True
         stop_process(tunnel_proc)
         stop_process(server_proc)
