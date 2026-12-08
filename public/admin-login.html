@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Admin Sign In — PocketNode</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <main class="login-center">
+    <div class="card auth-card">
+      <div class="auth-top">
+        <a href="/" class="brand-link">
+          <span class="brand-logo" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
+              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+            </svg>
+          </span>
+          <span class="brand-name">PocketNode</span>
+        </a>
+        <div class="auth-nav-links">
+          <a class="text-link" href="/login.html">User Login</a>
+          <a class="text-link" href="/">Home</a>
+        </div>
+      </div>
+
+      <span class="eyebrow admin-eyebrow">Admin Portal</span>
+      <h1 class="auth-title">Admin sign in</h1>
+      <p class="auth-target" id="auth-target"></p>
+
+      <form id="admin-login-form" class="auth-form">
+        <label id="backend-field" hidden>
+          <span>Mobile Backend URL</span>
+          <input
+            class="input"
+            type="text"
+            id="login-backend"
+            placeholder="https://xxxx.trycloudflare.com or http://192.168.0.x:8080"
+            autocomplete="url"
+            spellcheck="false"
+          />
+        </label>
+
+        <label>
+          <span>Admin Username</span>
+          <input class="input" type="text" id="login-user" value="admin" autocomplete="username" required />
+        </label>
+
+        <label>
+          <span>Password</span>
+          <div class="password-field">
+            <input class="input" type="password" id="login-pass" autocomplete="current-password" autofocus required />
+            <button class="password-toggle" id="toggle-pass" type="button" aria-label="Show password">Show</button>
+          </div>
+        </label>
+
+        <p class="error-text" id="login-error" hidden></p>
+        <button class="btn primary full-width" id="login-submit" type="submit">Sign in as Admin</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="/config.js"></script>
+  <script src="/api.js"></script>
+  <script>
+    const form = document.getElementById("admin-login-form");
+    const backendField = document.getElementById("backend-field");
+    const backendInput = document.getElementById("login-backend");
+    const userInput = document.getElementById("login-user");
+    const passInput = document.getElementById("login-pass");
+    const toggleBtn = document.getElementById("toggle-pass");
+    const submitBtn = document.getElementById("login-submit");
+    const errEl = document.getElementById("login-error");
+    const targetEl = document.getElementById("auth-target");
+
+    const isLikelyStaticHost = !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(
+      window.location.hostname
+    );
+
+    function renderTarget() {
+      const backendUrl = PocketAPI.getBackendUrl();
+      if (backendUrl) {
+        backendInput.value = backendUrl;
+        backendField.hidden = true;
+        targetEl.innerHTML = `Backend: <code>${backendUrl.replace(/</g, "&lt;")}</code> · <button class="inline-link-btn" id="change-backend-btn" type="button">Change</button>`;
+        document.getElementById("change-backend-btn").addEventListener("click", () => {
+          backendField.hidden = false;
+          backendInput.focus();
+        });
+      } else if (isLikelyStaticHost) {
+        backendField.hidden = false;
+        targetEl.textContent = "Enter your mobile backend URL (from ./start.sh on your phone) to sign in.";
+      } else {
+        backendField.hidden = true;
+        targetEl.innerHTML = `Backend: <span>Same-origin</span> · <button class="inline-link-btn" id="change-backend-btn" type="button">Use remote</button>`;
+        document.getElementById("change-backend-btn").addEventListener("click", () => {
+          backendField.hidden = false;
+          backendInput.focus();
+        });
+      }
+    }
+
+    renderTarget();
+
+    (async () => {
+      if (!PocketAPI.getBackendUrl() && isLikelyStaticHost) return;
+      try {
+        const res = await PocketAPI.apiFetch("/api/auth/me");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.authenticated && data.role === "admin") {
+            window.location.replace("/admin.html");
+          }
+        }
+      } catch {
+        // Ignore until user submits
+      }
+    })();
+
+    toggleBtn.addEventListener("click", () => {
+      const isHidden = passInput.type === "password";
+      passInput.type = isHidden ? "text" : "password";
+      toggleBtn.textContent = isHidden ? "Hide" : "Show";
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.hidden = true;
+
+      if (!backendField.hidden) {
+        const rawUrl = backendInput.value.trim();
+        if (rawUrl) {
+          try {
+            PocketAPI.setBackendUrl(rawUrl);
+          } catch (err) {
+            errEl.textContent = err.message || "Invalid mobile backend URL";
+            errEl.hidden = false;
+            return;
+          }
+        } else if (isLikelyStaticHost) {
+          errEl.textContent = "Paste your mobile backend URL first (e.g. https://xxxx.trycloudflare.com).";
+          errEl.hidden = false;
+          backendInput.focus();
+          return;
+        } else {
+          PocketAPI.clearBackendUrl();
+        }
+      }
+
+      const activeBackend = PocketAPI.getBackendUrl();
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in…";
+
+      try {
+        const res = await PocketAPI.apiFetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: userInput.value.trim(),
+            password: passInput.value,
+          }),
+        });
+        const contentType = res.headers.get("content-type") || "";
+        const data = contentType.includes("application/json")
+          ? await res.json().catch(() => ({}))
+          : {};
+        if (res.ok && data.ok) {
+          if (data.role !== "admin") {
+            PocketAPI.clearToken();
+            errEl.textContent = "Admin access required. Use the User Login page for standard accounts.";
+            errEl.hidden = false;
+            return;
+          }
+          if (data.token) {
+            PocketAPI.setToken(data.token);
+          }
+          window.location.replace("/admin.html");
+          return;
+        }
+        errEl.textContent = data.error || "Invalid credentials or backend not connected";
+        errEl.hidden = false;
+      } catch {
+        errEl.textContent = activeBackend
+          ? "Cannot reach mobile backend — make sure ./start.sh is running on your phone."
+          : "Connection error — enter your mobile backend URL above.";
+        errEl.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign in as Admin";
+      }
+    });
+  </script>
+</body>
+</html>

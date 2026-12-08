@@ -42,7 +42,6 @@
           <input type="file" id="file-input" multiple hidden />
         </label>
         <button class="btn secondary full-width" id="mkdir-btn" type="button">+ New Folder</button>
-        <button class="btn secondary full-width" id="vector-add-btn" type="button">+ Save to Vector DB</button>
       </div>
 
       <nav class="sidebar-nav" aria-label="Categories">
@@ -66,10 +65,6 @@
           <span class="nav-label">Files</span>
           <span class="nav-count" id="count-file">0</span>
         </button>
-        <button class="nav-item" data-kind="vector" type="button">
-          <span class="nav-label">Vector DB</span>
-          <span class="nav-count" id="count-vector">0</span>
-        </button>
       </nav>
 
       <div class="sidebar-bottom">
@@ -85,6 +80,11 @@
             <span id="storage-pill">— free</span>
           </div>
           <span class="storage-path" id="storage-path" title=""></span>
+        </div>
+
+        <div class="sidebar-user-row" id="sidebar-user-row" hidden>
+          <span class="badge" id="vault-user-badge">user</span>
+          <a class="btn secondary small" id="admin-panel-link" href="/admin.html" hidden>Admin</a>
         </div>
 
         <div class="sidebar-footer-links">
@@ -170,18 +170,6 @@
           <button class="tab" data-kind="image" type="button">Photos</button>
           <button class="tab" data-kind="audio" type="button">Audio</button>
           <button class="tab" data-kind="file" type="button">Files</button>
-          <button class="tab" data-kind="vector" type="button">Vector DB</button>
-        </div>
-
-        <div class="vector-bar card" id="vector-bar" hidden>
-          <div class="vector-bar-info">
-            <strong>Semantic Vector DB</strong>
-            <span class="badge" id="vector-stats-pill">0 vectors</span>
-          </div>
-          <div class="vector-bar-actions">
-            <button class="btn secondary small" id="vector-reindex-btn" type="button">Reindex Files</button>
-            <button class="btn primary small" id="vector-add-inline-btn" type="button">+ Save Note / JSON</button>
-          </div>
         </div>
 
         <div class="upload-progress card" id="upload-progress" hidden>
@@ -237,23 +225,6 @@
       <div class="dialog-actions">
         <button class="btn secondary small" id="mkdir-cancel" type="button">Cancel</button>
         <button class="btn primary small" type="submit">Create</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Save to Vector DB Dialog -->
-  <div class="modal" id="vector-modal" hidden>
-    <div class="modal-backdrop" id="vector-cancel-bg"></div>
-    <form class="modal-dialog card dialog-box" id="vector-form">
-      <h2 class="dialog-title">Save to Vector DB</h2>
-      <div class="vector-form-fields">
-        <input class="input" type="text" id="vector-title-input" placeholder="Title (e.g. Movie watchlist, Project note)" required />
-        <textarea class="input vector-textarea" id="vector-content-input" rows="4" placeholder="Text note or JSON object…" required></textarea>
-        <input class="input" type="text" id="vector-tags-input" placeholder="Tags (optional, comma-separated)" />
-      </div>
-      <div class="dialog-actions">
-        <button class="btn secondary small" id="vector-cancel" type="button">Cancel</button>
-        <button class="btn primary small" id="vector-save-submit" type="submit">Save Vector</button>
       </div>
     </form>
   </div>

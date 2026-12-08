@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Admin Console — PocketNode</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <div class="topbar-wrap">
+    <header class="topbar">
+      <div class="brand">
+        <a href="/" class="brand-link">
+          <span class="brand-logo" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
+              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+            </svg>
+          </span>
+          <span>PocketNode</span>
+        </a>
+        <span class="badge online" id="admin-badge">Admin</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn secondary small" id="admin-refresh" type="button">Refresh</button>
+        <a class="btn primary small" href="/vault.html">User Vault</a>
+        <a class="btn secondary small" href="/">Home</a>
+        <button class="btn secondary small danger" id="admin-logout" type="button">Sign out</button>
+      </div>
+    </header>
+  </div>
+
+  <main class="container admin-container">
+    <section class="card admin-section">
+      <div class="admin-section-head">
+        <div>
+          <h1 class="home-title">Admin Console</h1>
+          <p class="home-sub" id="admin-subtitle">Loading server telemetry…</p>
+        </div>
+        <span class="badge" id="admin-reg-badge">Registration: —</span>
+      </div>
+
+      <div class="telemetry-rows admin-metrics">
+        <div class="telemetry-cell">
+          <span class="label">Uptime</span>
+          <strong class="value" id="adm-uptime">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <span class="label">Free Storage</span>
+          <strong class="value" id="adm-storage">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <span class="label">Architecture</span>
+          <strong class="value" id="adm-arch">—</strong>
+        </div>
+        <div class="telemetry-cell">
+          <span class="label">Build / FFmpeg</span>
+          <strong class="value" id="adm-version">—</strong>
+        </div>
+      </div>
+
+      <div class="storage-card">
+        <div class="storage-card-head">
+          <span>Phone Storage</span>
+          <span id="adm-storage-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-bar" id="adm-storage-bar"></div>
+        </div>
+        <div class="storage-card-meta">
+          <span id="adm-storage-detail">—</span>
+        </div>
+        <span class="storage-path" id="adm-media-root">—</span>
+      </div>
+    </section>
+
+    <section class="card admin-section">
+      <div class="admin-section-head">
+        <div>
+          <h2 class="section-title">Registered Accounts</h2>
+          <p class="home-sub" id="users-summary">Managing accounts stored in SQLite user database.</p>
+        </div>
+        <span class="badge" id="users-count-badge">0 users</span>
+      </div>
+
+      <div class="admin-user-list" id="admin-user-list"></div>
+      <p class="empty-state" id="admin-users-empty" hidden>No registered user accounts yet.</p>
+    </section>
+  </main>
+
+  <!-- Delete User Modal -->
+  <div class="modal" id="user-delete-modal" hidden>
+    <div class="modal-backdrop" id="user-delete-bg"></div>
+    <div class="modal-dialog card dialog-box">
+      <h2 class="dialog-title">Delete user account?</h2>
+      <p class="dialog-desc" id="user-delete-desc"></p>
+      <div class="dialog-actions">
+        <button class="btn secondary small" id="user-delete-cancel" type="button">Cancel</button>
+        <button class="btn danger-solid small" id="user-delete-confirm" type="button">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/config.js"></script>
+  <script src="/api.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>

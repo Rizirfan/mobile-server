@@ -21,3 +21,9 @@ services:
       - type: rewrite
         source: /vault
         destination: /vault.html
+      - type: rewrite
+        source: /admin
+        destination: /admin.html
+      - type: rewrite
+        source: /admin-login
+        destination: /admin-login.html

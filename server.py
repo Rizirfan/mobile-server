@@ -170,6 +170,14 @@ def sanitize_filename(name: str) -> str:
     return base
 
 
+def user_role(username: str | None) -> str:
+    if not username:
+        return "user"
+    if hmac.compare_digest(username, MEDIA_USER):
+        return "admin"
+    return USER_DB.get_role(username)
+
+
 class MobileServerHandler(SimpleHTTPRequestHandler):
     """Serve static assets strictly from public/, status APIs, and authenticated media vault."""
 
@@ -287,6 +295,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return True
         self._send_json({"error": "Authentication required"}, status=401)
         return False
+
+    def _require_admin_json(self) -> str | None:
+        auth_user = self._authenticated_user()
+        if not auth_user:
+            self._send_json({"error": "Authentication required"}, status=401)
+            return None
+        if user_role(auth_user) != "admin":
+            self._send_json({"error": "Admin access required"}, status=403)
+            return None
+        return auth_user
 
     def _stream_media_file(self, file_path: Path, download: bool = False) -> None:
         if not file_path.is_file():
@@ -513,7 +531,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 "capabilities": {
                     "ffmpeg": bool(shutil.which("ffmpeg")),
                 },
-                "vectors": VECTOR_DB.stats(),
+                "user": self._authenticated_user(),
+                "role": user_role(self._authenticated_user()),
             }
         )
 
@@ -570,8 +589,41 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 {
                     "authenticated": auth_user is not None,
                     "user": auth_user,
+                    "role": user_role(auth_user) if auth_user else None,
                     "allow_registration": ALLOW_REGISTRATION,
                     "registered_users": USER_DB.count(),
+                }
+            )
+            return
+
+        if route == "/api/admin/overview":
+            admin_user = self._require_admin_json()
+            if not admin_user:
+                return
+            usage = shutil.disk_usage(MEDIA_ROOT)
+            self._send_json(
+                {
+                    "admin_user": admin_user,
+                    "primary_admin": MEDIA_USER,
+                    "server": {
+                        "status": "online",
+                        "uptime_seconds": round(time.monotonic() - START_TIME, 1),
+                        "arch": platform.machine() or "unknown",
+                        "system": platform.system(),
+                        "hostname": socket.gethostname(),
+                        "port": PORT,
+                        "version": APP_VERSION,
+                        "ffmpeg": bool(shutil.which("ffmpeg")),
+                        "allow_registration": ALLOW_REGISTRATION,
+                        "cors_origins": CORS_ORIGINS,
+                    },
+                    "storage": {
+                        "media_root": str(MEDIA_ROOT),
+                        "total_bytes": usage.total,
+                        "used_bytes": usage.used,
+                        "free_bytes": usage.free,
+                    },
+                    "users": USER_DB.list_users(),
                 }
             )
             return
@@ -626,9 +678,25 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         if route in {"/login", "/login/"}:
             if self._is_authenticated():
-                self._redirect("/vault")
+                self._redirect("/admin" if user_role(self._authenticated_user()) == "admin" else "/vault")
                 return
             self.path = "/login.html"
+
+        if route in {"/admin-login", "/admin-login/"}:
+            if self._is_authenticated() and user_role(self._authenticated_user()) == "admin":
+                self._redirect("/admin")
+                return
+            self.path = "/admin-login.html"
+
+        if route in {"/admin", "/admin/"}:
+            auth_user = self._authenticated_user()
+            if not auth_user:
+                self._redirect("/admin-login")
+                return
+            if user_role(auth_user) != "admin":
+                self._redirect("/vault")
+                return
+            self.path = "/admin.html"
 
         if route in {"/vault", "/vault/"}:
             if not self._is_authenticated():
@@ -658,9 +726,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 matched_user = USER_DB.authenticate(user, pw)
 
             if matched_user:
+                role = user_role(matched_user)
                 token = make_session_token(matched_user)
                 self._send_json(
-                    {"ok": True, "user": matched_user, "token": token},
+                    {"ok": True, "user": matched_user, "role": role, "token": token},
                     extra_headers={
                         "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
                     },
@@ -695,12 +764,57 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
             token = make_session_token(created["username"])
             self._send_json(
-                {"ok": True, "user": created["username"], "token": token},
+                {"ok": True, "user": created["username"], "role": created["role"], "token": token},
                 status=201,
                 extra_headers={
                     "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
                 },
             )
+            return
+
+        if route == "/api/admin/users/role":
+            admin_user = self._require_admin_json()
+            if not admin_user:
+                return
+            try:
+                data = self._read_json_body()
+                target_user = str(data.get("username", "")).strip()
+                new_role = str(data.get("role", "")).strip().lower()
+                if not target_user:
+                    raise ValueError("username is required")
+                if hmac.compare_digest(target_user.lower(), MEDIA_USER.lower()):
+                    raise ValueError("Cannot change role of primary .env admin")
+                if hmac.compare_digest(target_user.lower(), admin_user.lower()) and new_role != "admin":
+                    raise ValueError("Cannot demote your own active admin session")
+                updated = USER_DB.set_role(target_user, new_role)
+                if not updated:
+                    self._send_json({"error": "User not found"}, status=404)
+                    return
+                self._send_json({"ok": True, "username": target_user, "role": new_role})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/users/delete":
+            admin_user = self._require_admin_json()
+            if not admin_user:
+                return
+            try:
+                data = self._read_json_body()
+                target_user = str(data.get("username", "")).strip()
+                if not target_user:
+                    raise ValueError("username is required")
+                if hmac.compare_digest(target_user.lower(), MEDIA_USER.lower()):
+                    raise ValueError("Cannot delete primary .env admin")
+                if hmac.compare_digest(target_user.lower(), admin_user.lower()):
+                    raise ValueError("Cannot delete your own active session user")
+                deleted = USER_DB.delete_user(target_user)
+                if not deleted:
+                    self._send_json({"error": "User not found"}, status=404)
+                    return
+                self._send_json({"ok": True, "username": target_user})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
             return
 
         if route == "/api/auth/logout":

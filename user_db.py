@@ -65,11 +65,18 @@ class UserDB:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                     password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'user',
                     created_at INTEGER NOT NULL,
                     last_login_at INTEGER
                 )
                 """
             )
+            cols = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "role" not in cols:
+                self._conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
             self._conn.commit()
 
     def close(self) -> None:
@@ -95,8 +102,8 @@ class UserDB:
             with self._lock:
                 self._conn.execute(
                     """
-                    INSERT INTO users (username, password_hash, created_at, last_login_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO users (username, password_hash, role, created_at, last_login_at)
+                    VALUES (?, ?, 'user', ?, ?)
                     """,
                     (clean_user, pw_hash, now, now),
                 )
@@ -104,7 +111,7 @@ class UserDB:
         except sqlite3.IntegrityError as exc:
             raise DuplicateUserError("Username already exists") from exc
 
-        return {"username": clean_user, "created_at": now}
+        return {"username": clean_user, "role": "user", "created_at": now}
 
     def authenticate(self, username: str, password: str) -> str | None:
         clean_user = username.strip()
@@ -140,3 +147,62 @@ class UserDB:
     def count(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+
+    def get_role(self, username: str) -> str:
+        clean_user = username.strip()
+        if not clean_user:
+            return "user"
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT role FROM users WHERE username = ?",
+                (clean_user,),
+            ).fetchone()
+            if row and row["role"] in {"admin", "user"}:
+                return str(row["role"])
+            return "user"
+
+    def list_users(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, username, role, created_at, last_login_at
+                FROM users
+                ORDER BY created_at DESC, username ASC
+                """
+            ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "username": row["username"],
+                "role": row["role"] if row["role"] in {"admin", "user"} else "user",
+                "created_at": row["created_at"],
+                "last_login_at": row["last_login_at"],
+            }
+            for row in rows
+        ]
+
+    def set_role(self, username: str, role: str) -> bool:
+        if role not in {"admin", "user"}:
+            raise ValueError("Role must be 'admin' or 'user'")
+        clean_user = username.strip()
+        if not clean_user:
+            return False
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE users SET role = ? WHERE username = ?",
+                (role, clean_user),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def delete_user(self, username: str) -> bool:
+        clean_user = username.strip()
+        if not clean_user:
+            return False
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM users WHERE username = ?",
+                (clean_user,),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
