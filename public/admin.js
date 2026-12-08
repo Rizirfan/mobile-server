@@ -62,6 +62,8 @@ const els = {
   legendFiles: document.getElementById("adm-legend-files"),
   usersAdmins: document.getElementById("adm-users-admins"),
   accountSearch: document.getElementById("account-search"),
+  deskBtn: document.getElementById("adm-desk-btn"),
+  deskFsBtn: document.getElementById("adm-fs-btn"),
 };
 
 let pendingDeleteUsername = null;
@@ -89,6 +91,27 @@ function setPage(page, { updateHash = true, scroll = true } = {}) {
     history.replaceState(null, "", `#${next}`);
   }
   if (scroll) window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function setDeskMode(enabled, { persist = true } = {}) {
+  const active = Boolean(enabled);
+  document.body.classList.toggle("admin-desk-mode", active);
+  if (active) {
+    setPage("overview", { updateHash: true, scroll: true });
+    closeSidebar();
+  }
+  if (els.deskBtn) {
+    els.deskBtn.classList.toggle("active-pill", active);
+    els.deskBtn.setAttribute("aria-pressed", String(active));
+    const label = els.deskBtn.querySelector("span");
+    if (label) label.textContent = active ? "Exit Desk" : "Desk Panel";
+  }
+  if (els.deskFsBtn) {
+    els.deskFsBtn.hidden = !active;
+  }
+  if (persist) {
+    localStorage.setItem("pn_admin_desk_mode", active ? "1" : "0");
+  }
 }
 
 function currentPageFromHash() {
@@ -494,7 +517,34 @@ els.deleteConfirm.addEventListener("click", async () => {
 
 document.addEventListener("keydown", (e) => {
   if (!els.deleteModal.hidden && e.key === "Escape") closeDeleteModal();
+  if (
+    e.key.toLowerCase() === "d" &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !(e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName))
+  ) {
+    setDeskMode(!document.body.classList.contains("admin-desk-mode"));
+  }
 });
+
+if (els.deskBtn) {
+  els.deskBtn.addEventListener("click", () => {
+    setDeskMode(!document.body.classList.contains("admin-desk-mode"));
+  });
+}
+
+if (els.deskFsBtn) {
+  els.deskFsBtn.addEventListener("click", () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  });
+}
+
+setDeskMode(localStorage.getItem("pn_admin_desk_mode") === "1", { persist: false });
 
 if (els.serverForm) {
   els.serverForm.addEventListener("submit", (e) => {

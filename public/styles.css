@@ -3207,6 +3207,160 @@ code {
 }
 
 /* ============================================================
+   Responsive Admin & Single-Screen Desk Panel Mode
+   ============================================================ */
+.admin-col-rail .storage-layout {
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.admin-col-rail .storage-layout .storage-ring {
+  margin: 0 auto;
+}
+
+@media (max-width: 720px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .metric-grid,
+  .detail-grid,
+  .detail-grid.cols-4,
+  .metric-grid.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .backend-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .backend-input-row .btn {
+    width: 100%;
+  }
+
+  .admin-user-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .admin-user-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 560px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .kpi-card {
+    padding: 12px;
+    gap: 6px;
+  }
+
+  .kpi-value {
+    font-size: 1.12rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .metric-grid,
+  .detail-grid,
+  .detail-grid.cols-4,
+  .metric-grid.cols-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Desk Panel (static single-screen live dashboard monitor) */
+body.admin-desk-mode .vault-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.admin-desk-mode .vault-sidebar,
+body.admin-desk-mode .sidebar-backdrop,
+body.admin-desk-mode #admin-menu-btn {
+  display: none !important;
+}
+
+body.admin-desk-mode .vault-topbar {
+  padding: 8px 18px;
+}
+
+body.admin-desk-mode .app-content {
+  max-width: 1680px;
+  padding: 14px 18px 20px;
+}
+
+body.admin-desk-mode .page-head {
+  margin-bottom: 12px;
+}
+
+body.admin-desk-mode .kpi-grid {
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+body.admin-desk-mode .admin-dashboard-grid {
+  gap: 12px;
+  align-items: stretch;
+}
+
+body.admin-desk-mode .admin-col {
+  gap: 12px;
+}
+
+body.admin-desk-mode .admin-col-rail {
+  position: static;
+}
+
+body.admin-desk-mode .admin-section {
+  padding: 14px 16px;
+}
+
+body.admin-desk-mode .admin-section-head,
+body.admin-desk-mode .rail-head {
+  margin-bottom: 10px;
+}
+
+@media (min-width: 1024px) {
+  body.admin-desk-mode .vault-content {
+    min-height: calc(100dvh - 54px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  body.admin-desk-mode .kpi-card {
+    padding: 12px 14px;
+    gap: 6px;
+  }
+
+  body.admin-desk-mode .admin-dashboard-grid {
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.9fr);
+    flex: 1;
+  }
+
+  body.admin-desk-mode .admin-col-rail .admin-section {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  body.admin-desk-mode .storage-ring {
+    width: 128px;
+    height: 128px;
+  }
+}
+
+/* ============================================================
    Flat UI theme — light, crisp, slate + blue
    ============================================================ */
 :root {
@@ -5534,5 +5688,159 @@ textarea.input:focus {
   .player-audio-play {
     width: 62px;
     height: 62px;
+  }
+}
+
+/* ============================================================
+   Responsive Admin & Single-Screen Desk Panel Mode
+   ============================================================ */
+.admin-col-rail .storage-layout {
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.admin-col-rail .storage-layout .storage-ring {
+  margin: 0 auto;
+}
+
+@media (max-width: 720px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .metric-grid,
+  .detail-grid,
+  .detail-grid.cols-4,
+  .metric-grid.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .backend-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .backend-input-row .btn {
+    width: 100%;
+  }
+
+  .admin-user-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .admin-user-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 560px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .kpi-card {
+    padding: 12px;
+    gap: 6px;
+  }
+
+  .kpi-value {
+    font-size: 1.12rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .metric-grid,
+  .detail-grid,
+  .detail-grid.cols-4,
+  .metric-grid.cols-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Desk Panel (static single-screen live dashboard monitor) */
+body.admin-desk-mode .vault-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.admin-desk-mode .vault-sidebar,
+body.admin-desk-mode .sidebar-backdrop,
+body.admin-desk-mode #admin-menu-btn {
+  display: none !important;
+}
+
+body.admin-desk-mode .vault-topbar {
+  padding: 8px 18px;
+}
+
+body.admin-desk-mode .app-content {
+  max-width: 1680px;
+  padding: 14px 18px 20px;
+}
+
+body.admin-desk-mode .page-head {
+  margin-bottom: 12px;
+}
+
+body.admin-desk-mode .kpi-grid {
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+body.admin-desk-mode .admin-dashboard-grid {
+  gap: 12px;
+  align-items: stretch;
+}
+
+body.admin-desk-mode .admin-col {
+  gap: 12px;
+}
+
+body.admin-desk-mode .admin-col-rail {
+  position: static;
+}
+
+body.admin-desk-mode .admin-section {
+  padding: 14px 16px;
+}
+
+body.admin-desk-mode .admin-section-head,
+body.admin-desk-mode .rail-head {
+  margin-bottom: 10px;
+}
+
+@media (min-width: 1024px) {
+  body.admin-desk-mode .vault-content {
+    min-height: calc(100dvh - 54px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  body.admin-desk-mode .kpi-card {
+    padding: 12px 14px;
+    gap: 6px;
+  }
+
+  body.admin-desk-mode .admin-dashboard-grid {
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.9fr);
+    flex: 1;
+  }
+
+  body.admin-desk-mode .admin-col-rail .admin-section {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  body.admin-desk-mode .storage-ring {
+    width: 128px;
+    height: 128px;
   }
 }
