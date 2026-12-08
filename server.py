@@ -961,7 +961,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                             os.environ.get("DISCOVERY_GIST_ID", "").strip()
                             and os.environ.get("GITHUB_GIST_TOKEN", "").strip()
                         ),
-                        "auto_push_config": os.environ.get("AUTO_PUSH_CONFIG", "1").strip().lower()
+                        "auto_push_config": os.environ.get("AUTO_PUSH_CONFIG", "0").strip().lower()
                         not in {"0", "false", "no", "off"},
                         "auto_update": os.environ.get("AUTO_UPDATE", "1").strip().lower()
                         not in {"0", "false", "no", "off"},

@@ -142,8 +142,26 @@ def resolve_tunnel_command(mode: str, port: int) -> tuple[str, list[str], re.Pat
 
     cf_bin = shutil.which("cloudflared")
     ssh_bin = shutil.which("ssh")
+    cf_token = os.environ.get("CLOUDFLARED_TUNNEL_TOKEN", "").strip()
 
     if mode in {"auto", "cloudflared", "cloudflare"}:
+        if cf_bin and cf_token:
+            return (
+                "cloudflared-named",
+                [
+                    cf_bin,
+                    "tunnel",
+                    "--no-autoupdate",
+                    "--edge-ip-version",
+                    "4",
+                    "--protocol",
+                    "http2",
+                    "run",
+                    "--token",
+                    cf_token,
+                ],
+                CLOUDFLARE_URL_RE,
+            )
         if cf_bin:
             return (
                 "cloudflared",
@@ -374,9 +392,9 @@ def auto_push_config(
     """Save active tunnel URL to public/config.js and auto-push to Git if enabled."""
     gist_id = os.environ.get("DISCOVERY_GIST_ID", "").strip()
 
-    if not _env_flag("AUTO_PUSH_CONFIG", default=True):
-        changed = write_config_js(url, gist_id=gist_id, config_path=config_path)
-        return changed, "disabled"
+    # Keep tracked public/config.js untouched when disabled so git pull stays conflict-free long term.
+    if not _env_flag("AUTO_PUSH_CONFIG", default=False):
+        return False, "disabled"
 
     target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
     target_branch = (branch or os.environ.get("AUTO_UPDATE_BRANCH", "")).strip() or current_branch()
@@ -460,7 +478,7 @@ def _publish_tunnel_async(url: str, remote: str, branch: str) -> None:
     elif detail == "unchanged":
         print("[Discovery] public/config.js already matches active tunnel URL", flush=True)
     elif detail == "disabled":
-        print("[Discovery] Updated public/config.js locally (AUTO_PUSH_CONFIG=0)", flush=True)
+        pass
     else:
         print(f"[Discovery] Saved public/config.js locally (auto-push skipped: {detail})", flush=True)
 
