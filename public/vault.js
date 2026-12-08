@@ -86,22 +86,6 @@ const els = {
   quickAccess: document.getElementById("quick-access"),
   quickFolders: document.getElementById("quick-folders"),
   quickAccessCount: document.getElementById("quick-access-count"),
-  railStorageBadge: document.getElementById("rail-storage-badge"),
-  railStorageRing: document.getElementById("rail-storage-ring"),
-  railStoragePct: document.getElementById("rail-storage-pct"),
-  railLegendUsed: document.getElementById("rail-legend-used"),
-  railLegendFree: document.getElementById("rail-legend-free"),
-  railLegendVideo: document.getElementById("rail-legend-video"),
-  railLegendImage: document.getElementById("rail-legend-image"),
-  railLegendAudio: document.getElementById("rail-legend-audio"),
-  railLegendFile: document.getElementById("rail-legend-file"),
-  railRecent: document.getElementById("rail-recent"),
-  railRecentCount: document.getElementById("rail-recent-count"),
-  railRecentEmpty: document.getElementById("rail-recent-empty"),
-  railRole: document.getElementById("rail-role"),
-  railRoot: document.getElementById("rail-root"),
-  railItems: document.getElementById("rail-items"),
-  vaultWorkspaceSub: document.getElementById("vault-workspace-sub"),
 };
 
 const ICONS = {
@@ -253,26 +237,6 @@ async function loadDirectory() {
     els.storagePath.textContent = data.media_root;
     els.storagePath.title = data.media_root;
 
-    if (els.railStorageBadge) els.railStorageBadge.textContent = `${usedPct}% used`;
-    if (els.railStorageRing) els.railStorageRing.style.setProperty("--pct", String(usedPct));
-    if (els.railStoragePct) els.railStoragePct.textContent = `${usedPct}%`;
-    if (els.railLegendUsed) els.railLegendUsed.textContent = formatBytes(data.storage.used_bytes || 0);
-    if (els.railLegendFree) els.railLegendFree.textContent = free;
-    if (els.railLegendVideo) els.railLegendVideo.textContent = String(counts.video ?? 0);
-    if (els.railLegendImage) els.railLegendImage.textContent = String(counts.image ?? 0);
-    if (els.railLegendAudio) els.railLegendAudio.textContent = String(counts.audio ?? 0);
-    if (els.railLegendFile) els.railLegendFile.textContent = String(counts.file ?? 0);
-    if (els.railRole) {
-      els.railRole.textContent = state.role === "admin" ? "Admin" : "Read / write";
-    }
-    if (els.railRoot) {
-      els.railRoot.textContent = data.media_root || "—";
-      els.railRoot.title = data.media_root || "";
-    }
-    if (els.vaultWorkspaceSub) {
-      els.vaultWorkspaceSub.textContent = state.role === "admin" ? "Admin workspace" : "Personal vault";
-    }
-
     renderBreadcrumbs(data.dir);
     renderFilteredGrid();
   } catch {
@@ -315,12 +279,19 @@ function renderBreadcrumbs(dir) {
   }
 }
 
+const TYPE_ORDER = { video: 0, image: 1, audio: 2, file: 3 };
+
 function sortFiles(files) {
   const list = [...files];
   if (state.sort === "newest") {
     list.sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name));
   } else if (state.sort === "largest") {
     list.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name));
+  } else if (state.sort === "type") {
+    list.sort(
+      (a, b) =>
+        (TYPE_ORDER[a.kind] ?? 9) - (TYPE_ORDER[b.kind] ?? 9) || a.name.localeCompare(b.name)
+    );
   } else {
     list.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -344,10 +315,8 @@ function renderFilteredGrid() {
   state.visibleFiles = files;
   const totalCount = folders.length + files.length;
   els.itemCount.textContent = `${totalCount} ${totalCount === 1 ? "item" : "items"}`;
-  if (els.railItems) els.railItems.textContent = String(totalCount);
 
   renderGrid(folders, files);
-  renderRecent();
 }
 
 function createQuickFolder(folder, openFolder) {
@@ -374,59 +343,6 @@ function createQuickFolder(folder, openFolder) {
   btn.append(top, name, meta);
   btn.addEventListener("click", openFolder);
   return btn;
-}
-
-function openRecentFile(file) {
-  let idx = state.visibleFiles.findIndex((f) => f.path === file.path);
-  if (idx < 0 && state.search) {
-    state.search = "";
-    els.searchInput.value = "";
-    renderFilteredGrid();
-    idx = state.visibleFiles.findIndex((f) => f.path === file.path);
-  }
-  if (idx >= 0) openPreviewAt(idx);
-}
-
-function renderRecent() {
-  if (!els.railRecent) return;
-  els.railRecent.innerHTML = "";
-  const recent = [...state.files]
-    .sort((a, b) => (b.modified || 0) - (a.modified || 0))
-    .slice(0, 5);
-
-  if (els.railRecentCount) {
-    const n = state.files.length;
-    els.railRecentCount.textContent = n ? `${n} ${n === 1 ? "file" : "files"}` : "";
-  }
-  if (els.railRecentEmpty) els.railRecentEmpty.hidden = recent.length > 0;
-
-  for (const file of recent) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "recent-item";
-
-    const icon = document.createElement("span");
-    icon.className = `recent-icon ${file.kind || "file"}`;
-    icon.innerHTML = MINI_ICONS[file.kind] || MINI_ICONS.file;
-
-    const meta = document.createElement("span");
-    meta.className = "recent-meta";
-    const name = document.createElement("span");
-    name.className = "recent-name";
-    name.textContent = file.name;
-    name.title = file.name;
-    const sub = document.createElement("span");
-    sub.className = "recent-sub";
-    const when = file.modified
-      ? new Date(file.modified * 1000).toLocaleDateString([], { month: "short", day: "numeric" })
-      : "—";
-    sub.textContent = `${formatBytes(file.size)} · ${when}`;
-    meta.append(name, sub);
-
-    btn.append(icon, meta);
-    btn.addEventListener("click", () => openRecentFile(file));
-    els.railRecent.appendChild(btn);
-  }
 }
 
 function renderGrid(folders, files) {

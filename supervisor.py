@@ -381,6 +381,21 @@ def auto_push_config(
     target_remote = (remote or os.environ.get("AUTO_UPDATE_REMOTE", "origin")).strip() or "origin"
     target_branch = (branch or os.environ.get("AUTO_UPDATE_BRANCH", "")).strip() or current_branch()
 
+    # If a GitHub token is configured in .env, push config.js cleanly via Contents API first.
+    if config_path == CONFIG_JS_FILE and (
+        os.environ.get("GITHUB_REPO_TOKEN", "").strip()
+        or os.environ.get("GITHUB_GIST_TOKEN", "").strip()
+    ):
+        api_ok, api_detail = update_repo_config_via_api(
+            url,
+            gist_id=gist_id,
+            remote=target_remote,
+            branch=target_branch,
+        )
+        if api_ok:
+            write_config_js(url, gist_id=gist_id, config_path=config_path)
+            return (api_detail != "unchanged"), api_detail
+
     try:
         rel_config = config_path.resolve().relative_to(BASE_DIR.resolve()).as_posix()
     except ValueError:
@@ -474,6 +489,7 @@ def print_tunnel_banner(
         print(f"[Tunnel] Open Web App: {frontend_url}/?backend={quote(url, safe='')}", flush=True)
     else:
         print(f"[Tunnel] Query param:  ?backend={quote(url, safe='')}", flush=True)
+    print("[Tunnel] Running live — leave this terminal open (Ctrl+C to stop).", flush=True)
     print("============================================================", flush=True)
     print("", flush=True)
 

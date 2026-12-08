@@ -190,11 +190,19 @@
                   placeholder="Search files…"
                   aria-label="Search files"
                 />
-                <select class="select-input" id="sort-select" aria-label="Sort files">
-                  <option value="name">Name</option>
-                  <option value="newest">Newest</option>
-                  <option value="largest">Largest</option>
-                </select>
+                <label class="sort-control" title="Sort files">
+                  <svg class="sort-control-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 6h16"></path>
+                    <path d="M7 12h10"></path>
+                    <path d="M10 18h4"></path>
+                  </svg>
+                  <select class="select-input sort-select" id="sort-select" aria-label="Sort files">
+                    <option value="name">Name</option>
+                    <option value="type">Type</option>
+                    <option value="newest">Newest</option>
+                    <option value="largest">Largest</option>
+                  </select>
+                </label>
                 <button
                   class="btn secondary small"
                   id="my-created-toggle"
