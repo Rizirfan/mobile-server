@@ -2416,9 +2416,9 @@ code {
 }
 
 .vault-sidebar {
-  position: sticky;
-  top: 0;
-  height: 100dvh;
+  position: relative;
+  height: auto;
+  min-height: 100%;
   align-self: start;
   display: flex;
   flex-direction: column;
@@ -2426,7 +2426,7 @@ code {
   padding: 18px 16px;
   background: var(--bg-elevated);
   border-right: 1px solid var(--border);
-  box-shadow: 18px 0 30px -28px #000;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
   overflow-y: auto;
 }
 
@@ -4178,8 +4178,7 @@ code {
 }
 
 .admin-col-rail {
-  position: sticky;
-  top: 78px;
+  position: static;
 }
 
 .admin-section {
