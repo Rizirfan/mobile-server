@@ -1,9 +1,12 @@
 (function () {
   const BACKEND_KEY = "pn_backend_url";
   const DISCOVERY_KEY = "pn_discovered_backend_url";
+  const CONFIG_SEEN_KEY = "pn_last_config_backend";
   const GIST_ID_KEY = "pn_discovery_gist_id";
   const TOKEN_PREFIX = "pn_auth_token:";
   let lastDiscoveryAt = 0;
+  let lastConfigFetchAt = 0;
+  let hasExplicitQueryBackend = false;
   let inflightDiscovery = null;
 
   function normalizeBackendUrl(raw) {
@@ -39,14 +42,30 @@
         localStorage.removeItem(DISCOVERY_KEY);
       } else {
         const normalized = normalizeBackendUrl(raw);
-        if (normalized) localStorage.setItem(BACKEND_KEY, normalized);
+        if (normalized) {
+          localStorage.setItem(BACKEND_KEY, normalized);
+          hasExplicitQueryBackend = true;
+        }
       }
     } catch {
       // Ignore invalid URL query
     }
   }
 
+  function syncConfiguredDefault() {
+    const freshDefault = getConfiguredDefault();
+    if (!freshDefault) return;
+    const prevSeen = normalizeBackendUrl(localStorage.getItem(CONFIG_SEEN_KEY) || "");
+    if (freshDefault !== prevSeen) {
+      localStorage.setItem(CONFIG_SEEN_KEY, freshDefault);
+      if (!hasExplicitQueryBackend) {
+        localStorage.removeItem(BACKEND_KEY);
+      }
+    }
+  }
+
   applyQueryOverride();
+  syncConfiguredDefault();
 
   function getConfiguredDefault() {
     const cfg = window.POCKETNODE_CONFIG || {};
@@ -103,24 +122,25 @@
         BACKEND_URL: backendMatch ? backendMatch[1] : currentCfg.BACKEND_URL || "",
         DISCOVERY_GIST_ID: gistMatch ? gistMatch[1] : currentCfg.DISCOVERY_GIST_ID || "",
       };
+      lastConfigFetchAt = Date.now();
+      syncConfiguredDefault();
     } catch {
       // Ignore network errors while reloading config.js
     }
   }
 
   async function ensureBackendReady(forceRefresh = false) {
-    if (forceRefresh || !getBackendUrl()) {
+    if (forceRefresh || !lastConfigFetchAt || !getBackendUrl() || Date.now() - lastConfigFetchAt > 15000) {
       await refreshConfigScript();
       const freshDefault = getConfiguredDefault();
       const currentManual = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
-      if (forceRefresh && freshDefault && currentManual && freshDefault !== currentManual) {
+      if (forceRefresh && freshDefault && currentManual && freshDefault !== currentManual && !hasExplicitQueryBackend) {
         localStorage.removeItem(BACKEND_KEY);
       }
     }
 
     const gistId = getDiscoveryGistId();
     if (!gistId) return getBackendUrl();
-    if (hasCustomBackendUrl() && !forceRefresh) return getBackendUrl();
 
     const now = Date.now();
     if (!forceRefresh && getBackendUrl() && now - lastDiscoveryAt < 20000) {
@@ -142,8 +162,11 @@
           const parsed = JSON.parse(entry.content);
           const discovered = normalizeBackendUrl(parsed.backend_url || "");
           if (discovered) {
+            const prevDiscovered = normalizeBackendUrl(localStorage.getItem(DISCOVERY_KEY) || "");
             localStorage.setItem(DISCOVERY_KEY, discovered);
-            if (forceRefresh) localStorage.removeItem(BACKEND_KEY);
+            if (!hasExplicitQueryBackend && (forceRefresh || discovered !== prevDiscovered)) {
+              localStorage.removeItem(BACKEND_KEY);
+            }
             lastDiscoveryAt = Date.now();
           }
         }
