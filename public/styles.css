@@ -253,6 +253,12 @@ input:focus-visible {
   color: #fca5a5;
 }
 
+.btn.active-pill {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85em;

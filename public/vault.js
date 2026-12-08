@@ -16,6 +16,7 @@ const state = {
   dir: readDirFromHash(),
   kind: "all",
   role: "user",
+  onlyOwned: false,
   search: "",
   sort: localStorage.getItem("pn_vault_sort") || "name",
   view: localStorage.getItem("pn_vault_view") === "list" ? "list" : "grid",
@@ -53,6 +54,7 @@ const els = {
   mkdirBtn: document.getElementById("mkdir-btn"),
   searchInput: document.getElementById("search-input"),
   sortSelect: document.getElementById("sort-select"),
+  myCreatedBtn: document.getElementById("my-created-toggle"),
   viewGridBtn: document.getElementById("view-grid"),
   viewListBtn: document.getElementById("view-list"),
   uploadProgress: document.getElementById("upload-progress"),
@@ -185,6 +187,10 @@ async function loadDirectory() {
       els.vaultUserBadge.textContent = `${data.user} · ${state.role === "admin" ? "admin" : "read/write"}`;
       els.adminPanelLink.hidden = state.role !== "admin";
     }
+    if (els.myCreatedBtn) {
+      els.myCreatedBtn.hidden = state.role === "admin";
+      if (state.role === "admin") state.onlyOwned = false;
+    }
 
     const free = formatBytes(data.storage.free_bytes);
     const total = formatBytes(data.storage.total_bytes);
@@ -254,12 +260,16 @@ function sortFiles(files) {
 
 function renderFilteredGrid() {
   const q = state.search.trim().toLowerCase();
-  const folders = q
+  let folders = q
     ? state.folders.filter((f) => f.name.toLowerCase().includes(q))
     : state.folders;
-  const filteredFiles = q
+  let filteredFiles = q
     ? state.files.filter((f) => f.name.toLowerCase().includes(q))
     : state.files;
+  if (state.onlyOwned) {
+    folders = folders.filter((f) => f.owned || f.can_delete);
+    filteredFiles = filteredFiles.filter((f) => f.owned || f.can_delete);
+  }
   const files = sortFiles(filteredFiles);
 
   state.visibleFiles = files;
@@ -636,6 +646,15 @@ els.sortSelect.addEventListener("change", (e) => {
   localStorage.setItem("pn_vault_sort", state.sort);
   renderFilteredGrid();
 });
+
+if (els.myCreatedBtn) {
+  els.myCreatedBtn.addEventListener("click", () => {
+    state.onlyOwned = !state.onlyOwned;
+    els.myCreatedBtn.classList.toggle("active-pill", state.onlyOwned);
+    els.myCreatedBtn.setAttribute("aria-pressed", String(state.onlyOwned));
+    renderFilteredGrid();
+  });
+}
 
 els.viewGridBtn.addEventListener("click", () => {
   state.view = "grid";

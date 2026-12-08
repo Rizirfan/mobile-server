@@ -476,6 +476,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         auth_user = self._authenticated_user()
         is_admin = user_role(auth_user) == "admin"
         owned_folders = set() if is_admin else USER_DB.owned_folders(auth_user)
+        owned_files = set() if is_admin else USER_DB.owned_files(auth_user)
 
         folders = []
         files = []
@@ -500,6 +501,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                             "name": entry.name,
                             "path": rel,
                             "can_delete": is_admin or (rel in owned_folders),
+                            "owned": rel in owned_folders,
                         }
                     )
                     continue
@@ -521,7 +523,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "size": stat.st_size,
                     "modified": int(stat.st_mtime),
                     "url": f"/media/{quote(rel)}",
-                    "can_delete": is_admin,
+                    "can_delete": is_admin or (rel in owned_files),
+                    "owned": rel in owned_files,
                 }
             )
 
@@ -897,13 +900,14 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     USER_DB.delete_folder_tree(clean_rel)
                     VECTOR_DB.delete_prefix(f"file:{clean_rel}/")
                 else:
-                    if not is_admin:
+                    if not is_admin and not USER_DB.is_file_owner(clean_rel, auth_user):
                         self._send_json(
-                            {"error": "Admin access required to delete files"},
+                            {"error": "Users can only delete files and folders they created"},
                             status=403,
                         )
                         return
                     target.unlink()
+                    USER_DB.delete_file_record(clean_rel)
                     VECTOR_DB.delete(f"file:{clean_rel}")
                 self._send_json({"ok": True})
             except (ValueError, PermissionError, json.JSONDecodeError) as exc:
@@ -913,7 +917,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/media/upload":
             if not self._require_auth_json():
                 return
-            is_admin = user_role(self._authenticated_user()) == "admin"
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
             rel_dir = query.get("dir", [""])[0]
             raw_name = query.get("name", [""])[0]
             try:
@@ -931,7 +936,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     self._send_json({"error": "Target directory not found"}, status=404)
                     return
                 dest = safe_media_path(f"{rel_dir}/{filename}" if rel_dir else filename)
-                if not is_admin and dest.exists():
+                existed_before = dest.exists()
+                if not is_admin and existed_before:
                     self.close_connection = True
                     self._send_json(
                         {"error": "File already exists; standard users cannot overwrite or update existing files"},
@@ -961,6 +967,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     )
                     return
                 tmp_dest.replace(dest)
+                uploaded_rel = dest.relative_to(MEDIA_ROOT).as_posix()
+                if not existed_before and auth_user:
+                    USER_DB.record_file(uploaded_rel, auth_user)
                 VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
             except Exception as exc:
                 if tmp_dest.exists():
