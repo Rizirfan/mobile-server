@@ -147,6 +147,7 @@
     }
 
     preferSameOrigin = false;
+    lastDiscoveryAt = 0;
     if (gistId) {
       localStorage.setItem(GIST_ID_KEY, gistId);
     }
@@ -254,23 +255,44 @@
     if (!gistId) return getBackendUrl();
 
     const now = Date.now();
-    if (!forceRefresh && getBackendUrl() && now - lastDiscoveryAt < 20000) {
+    if (!forceRefresh && getBackendUrl() && now - lastDiscoveryAt < 300000) {
+      return getBackendUrl();
+    }
+    if (forceRefresh && lastDiscoveryAt && now - lastDiscoveryAt < 10000) {
       return getBackendUrl();
     }
     if (inflightDiscovery) return inflightDiscovery;
 
     inflightDiscovery = (async () => {
       try {
-        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-          cache: "no-store",
-          headers: { Accept: "application/vnd.github+json" },
-        });
-        if (!res.ok) return getBackendUrl();
-        const data = await res.json();
-        const files = data.files || {};
-        const entry = files["pocketnode.json"] || Object.values(files)[0];
-        if (entry && entry.content) {
-          const parsed = JSON.parse(entry.content);
+        let parsed = null;
+        try {
+          const rawRes = await fetch(
+            `https://gist.githubusercontent.com/raw/${encodeURIComponent(gistId)}/pocketnode.json?t=${Date.now()}`,
+            { cache: "no-store" }
+          );
+          if (rawRes.ok) {
+            parsed = await rawRes.json();
+          }
+        } catch {
+          // Fall back to GitHub Gist API below
+        }
+
+        if (!parsed) {
+          const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+            cache: "no-store",
+            headers: { Accept: "application/vnd.github+json" },
+          });
+          if (!res.ok) return getBackendUrl();
+          const data = await res.json();
+          const files = data.files || {};
+          const entry = files["pocketnode.json"] || Object.values(files)[0];
+          if (entry && entry.content) {
+            parsed = JSON.parse(entry.content);
+          }
+        }
+
+        if (parsed) {
           const discovered = normalizeBackendUrl(parsed.backend_url || "");
           if (discovered) {
             const prevDiscovered = normalizeBackendUrl(localStorage.getItem(DISCOVERY_KEY) || "");
