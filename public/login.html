@@ -197,7 +197,7 @@
             setAuthMode("signin");
           }
           if (data.authenticated) {
-            window.location.replace("/vault.html");
+            window.location.replace(data.role === "admin" ? "/admin.html" : "/vault.html");
           }
         }
       } catch {

@@ -58,6 +58,10 @@
       opacity: 1;
     }
 
+    .home-welcome-card.is-auth-checking .portal-grid {
+      display: none;
+    }
+
     .home-progress::after {
       content: "";
       position: absolute;
@@ -250,7 +254,7 @@
 
   <main class="home-stage" id="main-content">
     <div class="container home-pleasant">
-      <section class="card home-welcome-card is-checking" id="home-card">
+      <section class="card home-welcome-card is-checking is-auth-checking" id="home-card">
         <div class="home-progress" aria-hidden="true"></div>
 
         <div class="home-hero">
@@ -361,10 +365,31 @@
       if (data.status !== "online") throw new Error("Invalid status");
     }
 
+    async function redirectIfAuthenticated() {
+      try {
+        const res = await PocketAPI.apiFetch("/api/auth/me");
+        if (!res.ok || !(res.headers.get("content-type") || "").includes("application/json")) {
+          return false;
+        }
+        const data = await res.json();
+        if (data && data.authenticated) {
+          window.location.replace(data.role === "admin" ? "/admin.html" : "/vault.html");
+          return true;
+        }
+      } catch {
+        // Ignore auth probe error and show portal chooser
+      }
+      return false;
+    }
+
     async function refreshStatus() {
       try {
         await PocketAPI.ensureBackendReady(false);
         await fetchServerStatus();
+        if (await redirectIfAuthenticated()) {
+          return;
+        }
+        if (homeCard) homeCard.classList.remove("is-auth-checking");
         setCheckingVisual(false);
         badge.classList.add("online");
         dot.classList.add("online");
@@ -372,6 +397,7 @@
         statusNote.textContent = "Server online.";
         schedulePoll(10000);
       } catch {
+        if (homeCard) homeCard.classList.remove("is-auth-checking");
         setCheckingVisual(false);
         badge.classList.remove("online");
         dot.classList.remove("online");

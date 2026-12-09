@@ -33,6 +33,7 @@ from vector_db import create_vector_db
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
 ENV_FILE = BASE_DIR / ".env"
+SESSION_SECRET_FILE = BASE_DIR / ".session_secret"
 START_TIME = time.monotonic()
 CHUNK_SIZE = 256 * 1024
 
@@ -100,7 +101,20 @@ def ensure_auth_config() -> tuple[str, str, str]:
         password = secrets.token_urlsafe(12)
         generated = True
     if not secret:
-        secret = secrets.token_hex(32)
+        if SESSION_SECRET_FILE.is_file():
+            try:
+                secret = SESSION_SECRET_FILE.read_text(encoding="utf-8").strip()
+            except OSError:
+                secret = ""
+        if not secret:
+            secret = secrets.token_hex(32)
+            if ENV_FILE.exists():
+                try:
+                    SESSION_SECRET_FILE.write_text(f"{secret}\n", encoding="utf-8")
+                    if os.name == "posix":
+                        os.chmod(SESSION_SECRET_FILE, 0o600)
+                except OSError:
+                    pass
 
     if generated and not ENV_FILE.exists():
         ENV_FILE.write_text(
@@ -2056,6 +2070,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._stream_transcoded_mp4(file_path)
             return
 
+        if route in {"/", "/index.html"}:
+            auth_user = self._authenticated_user()
+            if auth_user:
+                self._redirect("/admin" if user_role(auth_user) == "admin" else "/vault")
+                return
+
         if route in {"/login", "/login/"}:
             if self._is_authenticated():
                 self._redirect("/admin" if user_role(self._authenticated_user()) == "admin" else "/vault")
@@ -2063,8 +2083,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self.path = "/login.html"
 
         if route in {"/admin-login", "/admin-login/"}:
-            if self._is_authenticated() and user_role(self._authenticated_user()) == "admin":
-                self._redirect("/admin")
+            auth_user = self._authenticated_user()
+            if auth_user:
+                self._redirect("/admin" if user_role(auth_user) == "admin" else "/vault")
                 return
             self.path = "/admin-login.html"
 

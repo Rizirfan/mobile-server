@@ -9,6 +9,7 @@ __pycache__/
 *.bak
 .cloudflared/
 .tunnel_url
+.session_secret
 pb_data/
 pocketbase
 pocketbase.exe

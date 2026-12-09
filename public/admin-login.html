@@ -188,8 +188,8 @@
         if (res.ok && (res.headers.get("content-type") || "").includes("application/json")) {
           const data = await res.json();
           renderTarget("Online");
-          if (data.authenticated && data.role === "admin") {
-            window.location.replace("/admin.html");
+          if (data.authenticated) {
+            window.location.replace(data.role === "admin" ? "/admin.html" : "/vault.html");
           }
         }
       } catch {
