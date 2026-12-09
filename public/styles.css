@@ -5451,33 +5451,34 @@ body.is-navigating .auth-card {
 }
 
 .mobile-nav-btn {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
   min-height: 48px;
-  padding: 6px 4px;
+  padding: 7px 4px 5px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: transparent;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.67rem;
   font-weight: 600;
   letter-spacing: -0.01em;
   cursor: pointer;
   transition:
-    background-color 0.16s ease,
-    color 0.16s ease,
-    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+    color 0.2s ease,
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mobile-nav-btn svg {
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mobile-nav-btn.active {
-  background: var(--accent-soft);
+  background: transparent;
   color: var(--accent);
 }
 
@@ -5486,8 +5487,53 @@ body.is-navigating .auth-card {
 }
 
 .mobile-nav-btn:active {
-  background: var(--bg-elevated);
+  background: rgba(15, 23, 42, 0.04);
   transform: scale(0.95);
+}
+
+.tubelight-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 20%;
+  pointer-events: none;
+  z-index: 0;
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, width;
+}
+
+.tubelight-indicator.no-anim {
+  transition: none !important;
+}
+
+.tubelight-bar {
+  display: block;
+  width: 30px;
+  height: 3px;
+  margin: 0 auto;
+  border-radius: 0 0 999px 999px;
+  background: var(--accent);
+  box-shadow:
+    0 0 12px rgba(37, 99, 235, 0.65),
+    0 2px 8px rgba(37, 99, 235, 0.42);
+}
+
+.tubelight-glow {
+  display: block;
+  width: 56px;
+  height: 28px;
+  margin: 0 auto;
+  background: linear-gradient(
+    180deg,
+    rgba(37, 99, 235, 0.22) 0%,
+    rgba(37, 99, 235, 0.06) 60%,
+    transparent 100%
+  );
+  filter: blur(4px);
+  clip-path: polygon(18% 0%, 82% 0%, 100% 100%, 0% 100%);
 }
 
 @media (max-width: 920px) {
@@ -5508,27 +5554,31 @@ body.is-navigating .auth-card {
 
   .mobile-bottom-nav {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: 10px;
+    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
     z-index: 32;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
-    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
-    background: rgba(255, 255, 255, 0.94);
-    border-top: 1px solid var(--border);
+    gap: 2px;
+    padding: 4px 6px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(226, 232, 240, 0.94);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
-    box-shadow: 0 -8px 24px -18px rgba(15, 23, 42, 0.14);
+    box-shadow:
+      0 14px 34px -14px rgba(15, 23, 42, 0.22),
+      0 2px 6px -2px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
   }
 
   body:has(.mobile-bottom-nav) .vault-content {
-    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    padding-bottom: calc(90px + env(safe-area-inset-bottom));
   }
 
   body:has(.mobile-bottom-nav) .toast-stack {
-    bottom: calc(74px + env(safe-area-inset-bottom));
+    bottom: calc(82px + env(safe-area-inset-bottom));
   }
 }
 
@@ -5561,7 +5611,7 @@ body.is-navigating .auth-card {
   }
 
   body:has(.mobile-bottom-nav) .vault-content {
-    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    padding-bottom: calc(90px + env(safe-area-inset-bottom));
   }
 
   .vault-controls {
@@ -5665,7 +5715,8 @@ body.is-navigating .auth-card {
 
   .vault-sidebar,
   .mobile-nav-btn,
-  .mobile-nav-btn svg {
+  .mobile-nav-btn svg,
+  .tubelight-indicator {
     transition: none !important;
   }
 }

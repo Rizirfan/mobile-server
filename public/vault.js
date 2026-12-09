@@ -39,6 +39,9 @@ const els = {
   menuBtn: document.getElementById("menu-btn"),
   sidebarClose: document.getElementById("sidebar-close"),
   logoutBtn: document.getElementById("logout-btn"),
+  logoutBtnMobile: document.getElementById("logout-btn-mobile"),
+  mobileBottomNav: document.getElementById("mobile-bottom-nav"),
+  tubelightIndicator: document.getElementById("tubelight-indicator"),
   vaultHeading: document.getElementById("vault-heading"),
   itemCount: document.getElementById("item-count"),
   storagePath: document.getElementById("storage-path"),
@@ -86,6 +89,7 @@ const els = {
   sidebarUserRow: document.getElementById("sidebar-user-row"),
   vaultUserBadge: document.getElementById("vault-user-badge"),
   adminPanelLink: document.getElementById("admin-panel-link"),
+  adminPanelLinkMobile: document.getElementById("admin-panel-link-mobile"),
   toastStack: document.getElementById("toast-stack"),
   quickAccess: document.getElementById("quick-access"),
   quickFolders: document.getElementById("quick-folders"),
@@ -174,12 +178,34 @@ function setDir(dir, pushHash = true) {
   }
 }
 
+function updateTubelightIndicator(instant = false) {
+  const nav = els.mobileBottomNav;
+  const indicator = els.tubelightIndicator;
+  if (!nav || !indicator) return;
+  const activeBtn = nav.querySelector(".mobile-nav-btn.active") || nav.querySelector(".mobile-nav-btn");
+  if (!activeBtn) return;
+  if (instant) {
+    indicator.classList.add("no-anim");
+  }
+  const width = activeBtn.offsetWidth;
+  const x = activeBtn.offsetLeft;
+  if (width > 0) {
+    indicator.style.width = `${width}px`;
+    indicator.style.transform = `translate3d(${x}px, 0, 0)`;
+  }
+  if (instant) {
+    void indicator.offsetWidth;
+    indicator.classList.remove("no-anim");
+  }
+}
+
 function setKind(kind) {
   state.kind = kind;
   els.vaultHeading.textContent = KIND_TITLES[kind] || "All Media";
   document.querySelectorAll("[data-kind]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.kind === kind);
   });
+  updateTubelightIndicator(false);
   closeSidebar();
   loadDirectory();
 }
@@ -284,6 +310,9 @@ async function loadDirectory() {
       els.sidebarUserRow.hidden = false;
       els.vaultUserBadge.textContent = `${data.user} · ${state.role === "admin" ? "admin" : "read/write"}`;
       els.adminPanelLink.hidden = state.role !== "admin";
+    }
+    if (els.adminPanelLinkMobile) {
+      els.adminPanelLinkMobile.hidden = state.role !== "admin";
     }
     if (els.myCreatedBtn) {
       els.myCreatedBtn.hidden = state.role === "admin";
@@ -718,9 +747,9 @@ async function handleUploads(fileList) {
   }
 }
 
-els.menuBtn.addEventListener("click", openSidebar);
-els.sidebarClose.addEventListener("click", closeSidebar);
-els.sidebarBackdrop.addEventListener("click", closeSidebar);
+if (els.menuBtn) els.menuBtn.addEventListener("click", openSidebar);
+if (els.sidebarClose) els.sidebarClose.addEventListener("click", closeSidebar);
+if (els.sidebarBackdrop) els.sidebarBackdrop.addEventListener("click", closeSidebar);
 
 if (els.sidebar) {
   let swipeStartX = 0;
@@ -748,7 +777,7 @@ if (els.sidebar) {
   );
 }
 
-els.logoutBtn.addEventListener("click", async () => {
+async function handleLogout() {
   try {
     await PocketAPI.apiFetch("/api/auth/logout", { method: "POST" });
   } catch {
@@ -756,7 +785,12 @@ els.logoutBtn.addEventListener("click", async () => {
   }
   PocketAPI.clearToken();
   window.location.replace("/login.html");
-});
+}
+
+els.logoutBtn.addEventListener("click", handleLogout);
+if (els.logoutBtnMobile) {
+  els.logoutBtnMobile.addEventListener("click", handleLogout);
+}
 
 els.refreshBtn.addEventListener("click", () => loadDirectory());
 
@@ -886,7 +920,11 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+window.addEventListener("resize", () => updateTubelightIndicator(true));
+window.addEventListener("load", () => updateTubelightIndicator(true));
+
 els.sortSelect.value = state.sort;
 applyViewMode();
+updateTubelightIndicator(true);
 renderVaultSkeletons(8);
 PocketAPI.ensureBackendReady(false).then(() => loadDirectory());
