@@ -217,8 +217,8 @@
       const res = await fetch(`/config.js?t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) return;
       const text = await res.text();
-      const backendMatch = text.match(/BACKEND_URL\s*:\s*"([^"]*)"/);
-      const gistMatch = text.match(/DISCOVERY_GIST_ID\s*:\s*"([^"]*)"/);
+      const backendMatch = text.match(/"?BACKEND_URL"?\s*:\s*"([^"]*)"/);
+      const gistMatch = text.match(/"?DISCOVERY_GIST_ID"?\s*:\s*"([^"]*)"/);
       const currentCfg = window.POCKETNODE_CONFIG || {};
       window.POCKETNODE_CONFIG = {
         ...currentCfg,
