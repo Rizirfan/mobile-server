@@ -1807,6 +1807,11 @@ code {
   transition: opacity 0.3s ease, visibility 0.3s ease;
 }
 
+/* Avoid [hidden] conflict - use .pn-loading-hidden instead */
+.pn-loading-hidden {
+  display: none !important;
+}
+
 .pn-loading-overlay.visible {
   opacity: 1;
   visibility: visible;

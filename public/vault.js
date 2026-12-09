@@ -785,37 +785,42 @@ applyViewMode();
 
 // --- loading animation feature for user pages during server connection ---
 const loadingOverlay = document.createElement("div");
-loadingOverlay.className = "pn-loading-overlay";
-loadingOverlay.hidden = true;
+loadingOverlay.className = "pn-loading-overlay pn-loading-hidden";
 loadingOverlay.innerHTML = '<div class="pn-loader"></div>';
 document.body.appendChild(loadingOverlay);
 
 // Show loading overlay during directory load
 const originalLoadDirectory = loadDirectory;
 loadDirectory = async function () {
-  loadingOverlay.hidden = false;
+  loadingOverlay.classList.remove('pn-loading-hidden');
+  loadingOverlay.classList.add('visible');
   try {
     return await originalLoadDirectory();
   } finally {
-    loadingOverlay.hidden = true;
+    loadingOverlay.classList.remove('visible');
+    loadingOverlay.classList.add('pn-loading-hidden');
   }
 };
 
 // Restore after fetch completes
 const originalFetch = window.PocketAPI.apiFetch;
 window.PocketAPI.apiFetch = function (path, opts) {
-  loadingOverlay.hidden = false;
+  loadingOverlay.classList.remove('pn-loading-hidden');
+  loadingOverlay.classList.add('visible');
   return originalFetch.call(this, path, opts).finally(() => {
-    loadingOverlay.hidden = true;
+    loadingOverlay.classList.remove('visible');
+    loadingOverlay.classList.add('pn-loading-hidden');
   });
 };
 
 // Restore ensureBackendReady behavior to hide loading after status checks
 const originalEnsure = PocketAPI.ensureBackendReady;
 PocketAPI.ensureBackendReady = function (force) {
-  loadingOverlay.hidden = false;
+  loadingOverlay.classList.remove('pn-loading-hidden');
+  loadingOverlay.classList.add('visible');
   return originalEnsure.call(this, force).finally(() => {
-    loadingOverlay.hidden = true;
+    loadingOverlay.classList.remove('visible');
+    loadingOverlay.classList.add('pn-loading-hidden');
   });
 };
 // -----------------------------------------------------------
