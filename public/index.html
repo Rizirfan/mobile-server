@@ -15,28 +15,27 @@
   <link rel="stylesheet" href="/styles.css" />
   <style>
     .home-stage {
-      min-height: calc(100vh - 84px);
+      min-height: calc(100vh - 80px);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px 16px 40px;
+      padding: 20px 16px 36px;
     }
 
     .home-pleasant {
       width: 100%;
-      max-width: 720px;
+      max-width: 640px;
       padding: 0;
     }
 
     .home-welcome-card {
       position: relative;
       overflow: hidden;
-      gap: 24px;
-      padding: 36px 32px 30px;
-      animation: pnFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+      gap: 22px;
+      padding: 32px 28px 28px;
+      animation: pnFadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
-    /* Animated top progress bar while probing server */
     .home-progress {
       position: absolute;
       top: 0;
@@ -59,12 +58,11 @@
       inset: 0;
       width: 42%;
       background: linear-gradient(90deg, transparent, #2563eb, #60a5fa, transparent);
-      animation: pnSlideBar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      animation: pnSlideBar 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     .home-emblem {
       position: relative;
-      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
     }
 
     .home-welcome-card.is-checking .home-emblem::after {
@@ -72,53 +70,49 @@
       position: absolute;
       inset: -6px;
       border-radius: 24px;
-      border: 2px solid rgba(37, 99, 235, 0.35);
-      animation: pnPulseRing 1.5s ease-out infinite;
+      border: 2px solid rgba(37, 99, 235, 0.32);
+      animation: pnPulseRing 1.45s ease-out infinite;
     }
 
-    .home-hero-title {
-      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+    /* Static non-clickable portal boxes with dedicated access buttons */
+    .portal-box {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 18px;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
     }
 
-    .home-hero-sub {
-      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
-    }
-
-    .portal-grid {
-      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
-    }
-
-    .portal-card {
-      position: relative;
-      cursor: pointer;
-    }
-
-    .portal-card.is-loading {
-      pointer-events: none;
-      opacity: 0.82;
-      border-color: var(--accent-border);
-    }
-
-    .portal-arrow {
-      display: inline-flex;
+    .portal-box-head {
+      display: flex;
       align-items: center;
-      gap: 7px;
-      transition: transform 0.18s ease, color 0.18s ease;
+      gap: 12px;
     }
 
-    .portal-card:hover .portal-arrow {
-      transform: translateX(3px);
+    .portal-box .portal-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      flex-shrink: 0;
     }
 
-    .portal-card.is-loading .portal-arrow {
-      transform: none;
+    .portal-box .btn {
+      margin-top: auto;
+      gap: 8px;
+    }
+
+    .portal-box .btn.is-loading {
+      pointer-events: none;
+      opacity: 0.85;
     }
 
     .pn-spinner {
       width: 14px;
       height: 14px;
       border: 2px solid rgba(37, 99, 235, 0.25);
-      border-top-color: var(--accent, #2563eb);
+      border-top-color: currentColor;
       border-radius: 50%;
       animation: pnSpin 0.7s linear infinite;
       flex-shrink: 0;
@@ -129,39 +123,16 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      min-height: 22px;
-      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+      min-height: 20px;
     }
 
     .home-status-spinner {
       display: none;
+      color: var(--accent, #2563eb);
     }
 
     .home-welcome-card.is-checking .home-status-spinner {
       display: inline-block;
-    }
-
-    .home-footer-links {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-
-    .home-footer-links a {
-      color: var(--muted);
-      text-decoration: none;
-      font-weight: 500;
-      transition: color 0.15s ease;
-    }
-
-    .home-footer-links a:hover {
-      color: var(--accent-text);
     }
 
     .badge.is-checking .dot {
@@ -172,7 +143,7 @@
     @keyframes pnFadeUp {
       from {
         opacity: 0;
-        transform: translateY(10px);
+        transform: translateY(8px);
       }
       to {
         opacity: 1;
@@ -196,7 +167,7 @@
       }
       100% {
         opacity: 0;
-        transform: scale(1.16);
+        transform: scale(1.15);
       }
     }
 
@@ -220,22 +191,17 @@
     @media (max-width: 640px) {
       .home-stage {
         align-items: flex-start;
-        padding: 14px 12px 32px;
+        padding: 14px 12px 28px;
       }
 
       .home-welcome-card {
-        padding: 26px 18px 22px;
-        gap: 20px;
+        padding: 24px 18px 20px;
+        gap: 18px;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
       .home-welcome-card,
-      .home-emblem,
-      .home-hero-title,
-      .home-hero-sub,
-      .portal-grid,
-      .home-status-row,
       .home-progress::after,
       .home-welcome-card.is-checking .home-emblem::after,
       .badge.is-checking .dot,
@@ -259,7 +225,6 @@
       </div>
 
       <div class="topbar-actions">
-        <a class="btn secondary small" href="/admin-guide.html">Guide</a>
         <button class="btn secondary small" id="pwa-install-btn" data-pwa-install type="button" hidden>Install App</button>
         <span class="badge is-checking" id="status-badge" aria-live="polite">
           <span class="dot" id="status-dot"></span>
@@ -276,45 +241,49 @@
 
         <div class="home-hero">
           <div class="home-emblem" aria-hidden="true">
-            <img src="/icons/icon.svg" alt="" width="72" height="72" />
+            <img src="/icons/icon.svg" alt="" width="68" height="68" />
           </div>
           <h1 class="home-hero-title">PocketNode</h1>
-          <p class="home-hero-sub">Stream movies, browse photos, and manage files straight from your phone.</p>
+          <p class="home-hero-sub">Private media &amp; file server.</p>
         </div>
 
         <div class="portal-grid">
-          <a class="portal-card portal-user" href="/vault.html" data-portal-link>
-            <div class="portal-icon user" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
-                <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
-                <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
-              </svg>
+          <div class="portal-box">
+            <div class="portal-box-head">
+              <div class="portal-icon user" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 48 48" fill="none">
+                  <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+                  <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
+                </svg>
+              </div>
+              <div class="portal-copy">
+                <strong>User Vault</strong>
+                <span>Movies, photos &amp; files</span>
+              </div>
             </div>
-            <div class="portal-copy">
-              <strong>User Vault</strong>
-              <span>Movies, photos, audio &amp; files</span>
-            </div>
-            <span class="portal-arrow" aria-hidden="true">Open Vault →</span>
-          </a>
+            <a class="btn primary full-width" href="/vault.html" data-portal-btn>Open Vault</a>
+          </div>
 
-          <a class="portal-card portal-admin" href="/admin-login.html" data-portal-link>
-            <div class="portal-icon admin" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
-                <path d="M24 6l14 6v10c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
-                <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
+          <div class="portal-box">
+            <div class="portal-box-head">
+              <div class="portal-icon admin" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 48 48" fill="none">
+                  <path d="M24 6l14 6v10c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+                  <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+              <div class="portal-copy">
+                <strong>Admin Console</strong>
+                <span>Server &amp; accounts</span>
+              </div>
             </div>
-            <div class="portal-copy">
-              <strong>Admin Console</strong>
-              <span>Server, accounts &amp; root files</span>
-            </div>
-            <span class="portal-arrow" aria-hidden="true">Sign in →</span>
-          </a>
+            <a class="btn secondary full-width" href="/admin-login.html" data-portal-btn>Admin Sign In</a>
+          </div>
         </div>
 
         <div class="home-status-row">
           <span class="pn-spinner home-status-spinner" aria-hidden="true"></span>
-          <p class="home-status-note" id="home-status-note" aria-live="polite">Connecting to your server…</p>
+          <p class="home-status-note" id="home-status-note" aria-live="polite">Checking connection…</p>
         </div>
 
         <div class="connect-panel" id="connect-panel" hidden>
@@ -338,14 +307,8 @@
               <button class="btn primary small" id="connect-submit" type="submit">Connect</button>
               <button class="btn secondary small" id="connect-cancel" type="button" hidden>Cancel</button>
             </div>
-            <p class="connect-note" id="connect-note" aria-live="polite">Paste server address, link, or Gist code.</p>
+            <p class="connect-note" id="connect-note" aria-live="polite">Paste server address or link.</p>
           </form>
-        </div>
-
-        <div class="home-footer-links">
-          <a href="/admin-guide.html">Offline Admin Guide</a>
-          <span aria-hidden="true">·</span>
-          <a href="/login.html">User Sign In</a>
         </div>
       </section>
     </div>
@@ -392,10 +355,7 @@
         badge.classList.add("online");
         dot.classList.add("online");
         statusText.textContent = "Online";
-        const activeBackend = PocketAPI.getBackendUrl();
-        statusNote.textContent = activeBackend
-          ? `Connected to ${activeBackend.replace(/^https?:\/\//, "")}`
-          : "Local server online (Same-origin).";
+        statusNote.textContent = "Server online.";
         schedulePoll(10000);
       } catch {
         setCheckingVisual(false);
@@ -403,8 +363,8 @@
         dot.classList.remove("online");
         statusText.textContent = "Offline";
         statusNote.textContent = PocketAPI.getBackendUrl()
-          ? "Server is offline. Retrying automatically…"
-          : "No server connected yet.";
+          ? "Server offline."
+          : "No server connected.";
         schedulePoll(5000);
       }
     }
@@ -505,37 +465,31 @@
       });
     }
 
-    // Smooth loading animation when opening User Vault or Admin Console
-    function resetPortalCards() {
-      document.querySelectorAll("[data-portal-link]").forEach((card) => {
-        card.classList.remove("is-loading");
-        const arrow = card.querySelector(".portal-arrow");
-        if (arrow && arrow.dataset.defaultLabel) {
-          arrow.textContent = arrow.dataset.defaultLabel;
+    function resetPortalButtons() {
+      document.querySelectorAll("[data-portal-btn]").forEach((btn) => {
+        btn.classList.remove("is-loading");
+        if (btn.dataset.defaultLabel) {
+          btn.textContent = btn.dataset.defaultLabel;
         }
       });
     }
 
-    document.querySelectorAll("[data-portal-link]").forEach((card) => {
-      const arrow = card.querySelector(".portal-arrow");
-      if (arrow) arrow.dataset.defaultLabel = arrow.textContent;
-
-      card.addEventListener("click", (e) => {
+    document.querySelectorAll("[data-portal-btn]").forEach((btn) => {
+      btn.dataset.defaultLabel = btn.textContent;
+      btn.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
-        if (card.classList.contains("is-loading")) return;
-        card.classList.add("is-loading");
-        if (arrow) {
-          arrow.innerHTML = '<span class="pn-spinner" aria-hidden="true"></span><span>Opening…</span>';
-        }
-        const href = card.getAttribute("href");
+        if (btn.classList.contains("is-loading")) return;
+        btn.classList.add("is-loading");
+        btn.innerHTML = '<span class="pn-spinner" aria-hidden="true"></span><span>Opening…</span>';
+        const href = btn.getAttribute("href");
         setTimeout(() => {
           window.location.href = href;
         }, 180);
       });
     });
 
-    window.addEventListener("pageshow", resetPortalCards);
+    window.addEventListener("pageshow", resetPortalButtons);
 
     refreshStatus();
     initConnectPanel();
