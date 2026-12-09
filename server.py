@@ -150,6 +150,7 @@ ACTIVE_CONTENT_EXTS = {
 }
 VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
 POCKETBASE_URL = os.environ.get("POCKETBASE_URL", "").strip().rstrip("/")
+POCKETBASE_ADMIN_URL = os.environ.get("POCKETBASE_ADMIN_URL", "").strip()
 POCKETBASE_ADMIN_EMAIL = os.environ.get("POCKETBASE_ADMIN_EMAIL", "").strip()
 POCKETBASE_ADMIN_PASSWORD = os.environ.get("POCKETBASE_ADMIN_PASSWORD", "")
 POCKETBASE_COLLECTION = os.environ.get("POCKETBASE_COLLECTION", "documents").strip() or "documents"
@@ -538,9 +539,32 @@ def user_role(username: str | None) -> str:
     return USER_DB.get_role(username)
 
 
+def _detect_lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(0.2)
+            sock.connect(("10.255.255.255", 1))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return ""
+
+
 def _pb_upstream_url() -> str:
     if POCKETBASE_URL:
         return POCKETBASE_URL
+    if POCKETBASE_ADMIN_URL:
+        parsed_admin = urlparse(POCKETBASE_ADMIN_URL)
+        if parsed_admin.scheme in {"http", "https"} and parsed_admin.netloc:
+            return f"{parsed_admin.scheme}://{parsed_admin.netloc}"
     auto_flag = os.environ.get("POCKETBASE_AUTO_START", "1").strip().lower()
     if auto_flag in {"0", "false", "no", "off"}:
         return ""
@@ -551,11 +575,44 @@ def _pb_upstream_url() -> str:
             (BASE_DIR / "pocketbase.exe").is_file(),
             (BASE_DIR / "bin" / "pocketbase").is_file(),
             (BASE_DIR / "bin" / "pocketbase.exe").is_file(),
+            bool(shutil.which("pocketbase")),
         )
     )
     if has_local_pb:
         return "http://127.0.0.1:8090"
     return ""
+
+
+def _pb_port(upstream_url: str = "") -> int:
+    if upstream_url:
+        parsed = urlparse(upstream_url)
+        if parsed.port:
+            return parsed.port
+    try:
+        return int(os.environ.get("POCKETBASE_PORT", "8090").strip() or "8090")
+    except ValueError:
+        return 8090
+
+
+def _pb_direct_url(upstream_url: str = "") -> str:
+    if POCKETBASE_ADMIN_URL:
+        parsed_admin = urlparse(POCKETBASE_ADMIN_URL)
+        if parsed_admin.scheme in {"http", "https"} and parsed_admin.netloc:
+            path = parsed_admin.path.rstrip("/")
+            if not path:
+                return f"{parsed_admin.scheme}://{parsed_admin.netloc}/_/"
+            return f"{parsed_admin.scheme}://{parsed_admin.netloc}{path}/" if parsed_admin.path.endswith("/") else f"{parsed_admin.scheme}://{parsed_admin.netloc}{path}"
+    port = _pb_port(upstream_url)
+    if upstream_url:
+        parsed = urlparse(upstream_url)
+        if parsed.hostname and parsed.hostname not in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}:
+            return f"{parsed.scheme}://{parsed.netloc}/_/"
+    lan_ip = _detect_lan_ip()
+    if lan_ip:
+        return f"http://{lan_ip}:{port}/_/"
+    if upstream_url:
+        return f"{upstream_url.rstrip('/')}/_/"
+    return f"http://127.0.0.1:{port}/_/"
 
 
 def _probe_pb_health(upstream_url: str, timeout: float = 0.5) -> bool:
@@ -1651,6 +1708,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "vector_backend": getattr(VECTOR_DB, "backend", "sqlite"),
                         "auth_backend": getattr(USER_DB, "backend", "sqlite"),
                         "url": sanitize_pb_url(pb_up) if pb_up else "",
+                        "port": _pb_port(pb_up),
+                        "direct_url": _pb_direct_url(pb_up),
                         "proxy_path": f"{PB_PROXY_PREFIX}/_/",
                     })(_pb_upstream_url()),
                     "users": USER_DB.list_users(),

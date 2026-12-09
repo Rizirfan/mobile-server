@@ -3,6 +3,7 @@
   const DISCOVERY_KEY = "pn_discovered_backend_url";
   const CONFIG_SEEN_KEY = "pn_last_config_backend";
   const GIST_ID_KEY = "pn_discovery_gist_id";
+  const PB_URL_KEY = "pn_pocketbase_url";
   const TOKEN_PREFIX = "pn_auth_token:";
   let lastDiscoveryAt = 0;
   let lastConfigFetchAt = 0;
@@ -364,8 +365,86 @@
     return getBackendUrl() ? url.href : `${url.pathname}${url.search}`;
   }
 
-  function pocketbaseUrl(subpath = "/pb/_/") {
-    const clean = subpath.startsWith("/") ? subpath : `/${subpath}`;
+  function isLocalHostname(host) {
+    return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|::1)$/i.test(
+      String(host || "").trim()
+    );
+  }
+
+  function normalizePocketbaseUrl(raw) {
+    const val = String(raw || "").trim();
+    if (!val) return "";
+    const withScheme = /^https?:\/\//i.test(val)
+      ? val
+      : `${isLocalHostname(val.split("/")[0].split(":")[0]) ? "http" : "https"}://${val}`;
+    try {
+      const parsed = new URL(withScheme);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      const cleanPath = parsed.pathname.replace(/\/+$/, "");
+      if (!cleanPath || cleanPath === "/_") {
+        return `${parsed.origin}/_/`;
+      }
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function getPocketbaseOverride() {
+    return normalizePocketbaseUrl(localStorage.getItem(PB_URL_KEY) || "");
+  }
+
+  function setPocketbaseOverride(raw) {
+    const clean = String(raw || "").trim();
+    if (!clean) {
+      localStorage.removeItem(PB_URL_KEY);
+      return "";
+    }
+    const normalized = normalizePocketbaseUrl(clean);
+    if (!normalized) {
+      throw new Error("Enter a valid PocketBase URL (e.g. http://192.168.0.3:8090/_/)");
+    }
+    localStorage.setItem(PB_URL_KEY, normalized);
+    return normalized;
+  }
+
+  function pocketbaseUrl(pbInfo = null) {
+    if (typeof pbInfo === "string") {
+      const clean = pbInfo.startsWith("/") ? pbInfo : `/${pbInfo}`;
+      const base = getBackendUrl();
+      if (!base) return clean;
+      const url = new URL(clean, base);
+      const token = getToken();
+      if (token && !url.searchParams.has("token")) {
+        url.searchParams.set("token", token);
+      }
+      return url.href;
+    }
+
+    const override = getPocketbaseOverride();
+    if (override) return override;
+
+    const info = pbInfo && typeof pbInfo === "object" ? pbInfo : {};
+    const pbPort = info.port || 8090;
+    const activeBase = getBackendUrl() || window.location.origin;
+    try {
+      const activeParsed = new URL(activeBase);
+      if (isLocalHostname(activeParsed.hostname)) {
+        const hostFormatted = activeParsed.hostname.includes(":") && !activeParsed.hostname.startsWith("[")
+          ? `[${activeParsed.hostname}]`
+          : activeParsed.hostname;
+        return `http://${hostFormatted}:${pbPort}/_/`;
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+
+    if (!info.reachable && info.direct_url) {
+      return info.direct_url;
+    }
+
+    const proxyPath = info.proxy_path || "/pb/_/";
+    const clean = proxyPath.startsWith("/") ? proxyPath : `/${proxyPath}`;
     const base = getBackendUrl();
     if (!base) return clean;
     const url = new URL(clean, base);
@@ -606,6 +685,8 @@
     mediaUrl,
     transcodeUrl,
     pocketbaseUrl,
+    getPocketbaseOverride,
+    setPocketbaseOverride,
     apiFetch,
     uploadBatch,
     promptInstall,

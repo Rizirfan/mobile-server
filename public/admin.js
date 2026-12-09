@@ -61,6 +61,7 @@ const els = {
   deskFsBtn: document.getElementById("adm-fs-btn"),
   pbNav: document.getElementById("adm-pb-nav"),
   pbTopBtn: document.getElementById("adm-pb-top-btn"),
+  pbDirectBtn: document.getElementById("adm-pb-direct-btn"),
   pbOpenBtn: document.getElementById("adm-pb-open-btn"),
   pbState: document.getElementById("adm-pb-state"),
 };
@@ -410,24 +411,36 @@ async function loadAdminOverview({ silent = false } = {}) {
     }
     const pb = data.pocketbase || {};
     latestPocketbaseInfo = pb;
-    const pbHref = PocketAPI.pocketbaseUrl(pb.proxy_path || "/pb/_/");
+    const pbHref = PocketAPI.pocketbaseUrl(pb);
     [els.pbNav, els.pbTopBtn, els.pbOpenBtn].forEach((link) => {
       if (!link) return;
       link.href = pbHref;
-      link.title = pb.url ? `Open PocketBase Admin UI (${pb.url})` : "Open PocketBase Admin UI";
+      link.title = `Open PocketBase (${pbHref})`;
     });
+    if (els.pbDirectBtn) {
+      const directUrl = pb.direct_url || "";
+      els.pbDirectBtn.hidden = !directUrl || directUrl === pbHref;
+      if (directUrl) {
+        els.pbDirectBtn.href = directUrl;
+        els.pbDirectBtn.textContent = `Direct (:${pb.port || 8090})`;
+        els.pbDirectBtn.title = `Direct PocketBase redirect (${directUrl})`;
+      }
+    }
     if (els.pbState) {
+      const targetDisplay = (pb.direct_url || pbHref || "").replace(/^https?:\/\//, "").replace(/\/_\/$/, "");
       if (pb.reachable) {
         const parts = [];
         if (pb.auth_backend === "pocketbase") parts.push("Auth");
         if (pb.vector_backend === "pocketbase") parts.push("Vector");
-        els.pbState.textContent = `Online · ${parts.length ? parts.join(" + ") : "Ready"}`;
+        els.pbState.textContent = `Online · ${parts.length ? parts.join(" + ") : targetDisplay || "Ready"}`;
+      } else if (pb.direct_url) {
+        els.pbState.textContent = `Direct · ${targetDisplay}`;
       } else if (pb.configured) {
         els.pbState.textContent = "Offline · SQLite fallback";
       } else {
-        els.pbState.textContent = "SQLite · Not configured";
+        els.pbState.textContent = "SQLite · Direct :8090";
       }
-      els.pbState.title = pb.url || "Set POCKETBASE_URL in .env to enable PocketBase";
+      els.pbState.title = pbHref || pb.direct_url || "PocketBase Admin UI";
     }
     if (els.updatedAt) {
       const now = new Date();
@@ -473,18 +486,19 @@ els.refreshBtn.addEventListener("click", () => loadAdminOverview());
 
 [els.pbNav, els.pbTopBtn, els.pbOpenBtn].forEach((link) => {
   if (!link) return;
-  link.addEventListener("click", (event) => {
-    if (latestPocketbaseInfo && !latestPocketbaseInfo.configured) {
-      event.preventDefault();
-      showToast("PocketBase is not configured — set POCKETBASE_URL in .env", "error");
-      return;
-    }
-    link.href = PocketAPI.pocketbaseUrl(
-      (latestPocketbaseInfo && latestPocketbaseInfo.proxy_path) || "/pb/_/"
-    );
+  link.addEventListener("click", () => {
+    link.href = PocketAPI.pocketbaseUrl(latestPocketbaseInfo);
     if (window.matchMedia("(max-width: 920px)").matches) closeSidebar();
   });
 });
+
+if (els.pbDirectBtn) {
+  els.pbDirectBtn.addEventListener("click", () => {
+    if (latestPocketbaseInfo && latestPocketbaseInfo.direct_url) {
+      els.pbDirectBtn.href = latestPocketbaseInfo.direct_url;
+    }
+  });
+}
 
 if (els.menuBtn) els.menuBtn.addEventListener("click", openSidebar);
 if (els.sidebarClose) els.sidebarClose.addEventListener("click", closeSidebar);
