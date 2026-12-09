@@ -133,7 +133,8 @@ def resolve_admin_root() -> Path:
     android_shared = Path("/storage/emulated/0")
     if android_shared.is_dir():
         return android_shared.resolve()
-    return MEDIA_ROOT
+    # On desktop/dev, default to the server project root so admin can manage server files.
+    return BASE_DIR
 
 
 ADMIN_ROOT = resolve_admin_root()
@@ -1904,6 +1905,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "Cannot read directory"}, status=403)
                 return
 
+            resolved_scope = "media" if root == MEDIA_ROOT else "mobile"
             for entry in entries:
                 if ".uploading." in entry.name:
                     continue
@@ -1928,7 +1930,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                                 "size": stat.st_size,
                                 "modified": int(stat.st_mtime),
                                 "editable": is_editable_text_file(entry, stat.st_size),
-                                "url": f"/api/admin/fs/raw?scope={quote(scope)}&path={quote(rel)}",
+                                "url": f"/api/admin/fs/raw?scope={resolved_scope}&path={quote(rel)}",
                             }
                         )
                 except OSError:
@@ -1938,7 +1940,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             current_rel = "" if target_dir == root else target_dir.relative_to(root).as_posix()
             self._send_json(
                 {
-                    "scope": "media" if root == MEDIA_ROOT else "mobile",
+                    "scope": resolved_scope,
                     "root": str(root),
                     "dir": current_rel,
                     "folders": folders,

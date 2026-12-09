@@ -126,15 +126,14 @@ function formatTime(ts) {
 function openSidebar() {
   els.sidebar.classList.add("open");
   els.sidebarBackdrop.hidden = false;
+  els.sidebarBackdrop.style.display = "";
 }
 
 function closeSidebar() {
   els.sidebar.classList.remove("open");
-  // Reset transform explicitly for safety
   els.sidebar.style.transform = "";
   els.sidebarBackdrop.hidden = true;
-  // Ensure backdrop is not blocking interactions
-  els.sidebarBackdrop.style.display = "none";
+  els.sidebarBackdrop.style.display = "";
 }
 
 function applyViewMode() {
@@ -149,7 +148,7 @@ function syncScopeButtons() {
   document.querySelectorAll("[data-scope]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.scope === state.scope);
   });
-  els.heading.textContent = state.scope === "media" ? "Media Root" : "Mobile Root";
+  els.heading.textContent = state.scope === "media" ? "Media Root" : "Server Root";
 }
 
 function renderBreadcrumbs(dir) {
@@ -157,9 +156,11 @@ function renderBreadcrumbs(dir) {
   const rootBtn = document.createElement("button");
   rootBtn.type = "button";
   rootBtn.className = "crumb";
-  rootBtn.textContent = state.scope === "media" ? "Media Root" : "Mobile Root";
+  rootBtn.textContent = state.scope === "media" ? "Media Root" : "Server Root";
   rootBtn.addEventListener("click", () => {
     state.dir = "";
+    state.search = "";
+    if (els.filterInput) els.filterInput.value = "";
     loadRootDirectory();
   });
   els.breadcrumbs.appendChild(rootBtn);
@@ -181,6 +182,8 @@ function renderBreadcrumbs(dir) {
     btn.textContent = part;
     btn.addEventListener("click", () => {
       state.dir = target;
+      state.search = "";
+      if (els.filterInput) els.filterInput.value = "";
       loadRootDirectory();
     });
     els.breadcrumbs.appendChild(btn);
@@ -232,7 +235,7 @@ function renderFilteredList() {
   els.list.innerHTML = "";
   els.empty.hidden = total > 0;
 
-// Render folders
+  // Render folders
   for (const folder of folders) {
     const row = document.createElement("article");
     row.className = "card fs-explorer-card";
@@ -257,7 +260,7 @@ function renderFilteredList() {
     const mainBtn = document.createElement("button");
     mainBtn.type = "button";
     mainBtn.className = "fs-card-main";
-    mainInnerHTML = "<span class=\"fs-card-icon folder\">" + FS_ICONS.folder + "</span>";
+    mainBtn.innerHTML = "<span class=\"fs-card-icon folder\">" + FS_ICONS.folder + "</span>";
     mainBtn.addEventListener("click", openFolder);
 
     const meta = document.createElement("div");
@@ -270,6 +273,7 @@ function renderFilteredList() {
     subEl.className = "media-size";
     subEl.textContent = "Folder · " + formatTime(folder.modified);
     meta.append(nameEl, subEl);
+    mainBtn.appendChild(meta);
 
     const actions = document.createElement("div");
     actions.className = "fs-card-actions";
@@ -351,16 +355,12 @@ function renderFilteredList() {
       actions.append(editBtn);
     }
 
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "btn secondary small";
-    openBtn.textContent = "Open";
-    openBtn.addEventListener("click", () => {
-      state.dir = file.path;
-      state.search = "";
-      els.filterInput.value = "";
-      loadRootDirectory();
-    });
+    const dlBtn = document.createElement("a");
+    dlBtn.className = "btn secondary small";
+    dlBtn.href = PocketAPI.mediaUrl(file.url, { download: "1" });
+    dlBtn.textContent = "Download";
+    dlBtn.target = "_blank";
+    dlBtn.rel = "noopener";
 
     const moveBtn = document.createElement("button");
     moveBtn.type = "button";
@@ -371,6 +371,12 @@ function renderFilteredList() {
       openMoveModal([{ path: file.path, name: file.name, isDir: false }]);
     });
 
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "btn secondary small";
+    renameBtn.textContent = "Rename";
+    renameBtn.addEventListener("click", () => openRenameModal(file.path, file.name));
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "btn secondary small danger";
@@ -378,10 +384,16 @@ function renderFilteredList() {
     deleteBtn.addEventListener("click", () =>
       openDeleteModal({ path: file.path, name: file.name, isDir: false }));
 
-    actions.append(openBtn, moveBtn, deleteBtn);
+    actions.append(dlBtn, moveBtn, renameBtn, deleteBtn);
+    row.addEventListener("click", (e) => {
+      if (!state.selectMode || e.target.closest("button, a")) return;
+      toggleSelectPath(file.path, row);
+    });
     row.append(check, mainDiv, actions);
     els.list.appendChild(row);
   }
+}
+
 function updateBulkBar() {
   const count = state.selectedPaths.size;
   if (els.bulkCount) els.bulkCount.textContent = `${count} selected`;
@@ -436,7 +448,7 @@ function isMoveBlockedFolder(folderPath) {
 async function loadMoveFolders(dir) {
   state.moveBrowseDir = dir || "";
   if (els.moveNewLabel) {
-    const scopeLabel = state.scope === "media" ? "Media Root" : "Mobile Root";
+    const scopeLabel = state.scope === "media" ? "Media Root" : "Server Root";
     const locLabel = state.moveBrowseDir ? `"${state.moveBrowseDir}"` : scopeLabel;
     els.moveNewLabel.textContent = `Create a new folder inside ${locLabel} & move here`;
   }
@@ -445,7 +457,7 @@ async function loadMoveFolders(dir) {
     const rootBtn = document.createElement("button");
     rootBtn.type = "button";
     rootBtn.className = "move-crumb-btn";
-    rootBtn.textContent = state.scope === "media" ? "Media Root" : "Mobile Root";
+    rootBtn.textContent = state.scope === "media" ? "Media Root" : "Server Root";
     rootBtn.addEventListener("click", () => loadMoveFolders(""));
     els.moveCrumbs.appendChild(rootBtn);
     if (state.moveBrowseDir) {
@@ -528,164 +540,6 @@ function openMoveModal(items) {
   loadMoveFolders(state.dir);
   if (els.moveNewInput) {
     setTimeout(() => els.moveNewInput.focus(), 40);
-  }
-}
-
-  for (const folder of folders) {
-    const row = document.createElement("article");
-    row.className = "card fs-explorer-card";
-    if (state.selectedPaths.has(folder.path)) row.classList.add("is-selected");
-
-    const check = document.createElement("span");
-    check.className = "pn-select-check";
-    check.setAttribute("aria-hidden", "true");
-    check.textContent = "✓";
-
-    const openFolder = () => {
-      if (state.selectMode) {
-        toggleSelectPath(folder.path, row);
-        return;
-      }
-      state.dir = folder.path;
-      state.search = "";
-      els.filterInput.value = "";
-      loadRootDirectory();
-    };
-
-    const mainBtn = document.createElement("button");
-    mainBtn.type = "button";
-    mainBtn.className = "fs-card-main";
-    mainBtn.innerHTML = `<span class="fs-card-icon folder">${FS_ICONS.folder}</span>`;
-    mainBtn.addEventListener("click", openFolder);
-
-    const meta = document.createElement("div");
-    meta.className = "fs-card-meta";
-    const nameEl = document.createElement("strong");
-    nameEl.className = "media-name";
-    nameEl.textContent = folder.name;
-    nameEl.title = folder.name;
-    const subEl = document.createElement("span");
-    subEl.className = "media-size";
-    subEl.textContent = `Folder · ${formatTime(folder.modified)}`;
-    meta.append(nameEl, subEl);
-    mainBtn.appendChild(meta);
-
-    const actions = document.createElement("div");
-    actions.className = "fs-card-actions";
-
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "btn secondary small";
-    openBtn.textContent = "Open";
-    openBtn.addEventListener("click", openFolder);
-
-    const moveBtn = document.createElement("button");
-    moveBtn.type = "button";
-    moveBtn.className = "btn secondary small";
-    moveBtn.textContent = "Move";
-    moveBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openMoveModal([{ path: folder.path, name: folder.name, isDir: true }]);
-    });
-
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "btn secondary small";
-    renameBtn.textContent = "Rename";
-    renameBtn.addEventListener("click", () => openRenameModal(folder.path, folder.name));
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn secondary small danger";
-    delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () =>
-      openDeleteModal({ path: folder.path, name: folder.name, isDir: true })
-    );
-
-    actions.append(openBtn, moveBtn, renameBtn, delBtn);
-    row.addEventListener("click", (e) => {
-      if (!state.selectMode || e.target.closest("button, a")) return;
-      toggleSelectPath(folder.path, row);
-    });
-    row.append(check, mainBtn, actions);
-    els.list.appendChild(row);
-  }
-
-  for (const file of files) {
-    const row = document.createElement("article");
-    row.className = "card fs-explorer-card";
-    if (state.selectedPaths.has(file.path)) row.classList.add("is-selected");
-
-    const check = document.createElement("span");
-    check.className = "pn-select-check";
-    check.setAttribute("aria-hidden", "true");
-    check.textContent = "✓";
-
-    const mainDiv = document.createElement("div");
-    mainDiv.className = "fs-card-main static";
-    const iconClass = file.kind === "video" ? "video" : file.kind === "audio" ? "audio" : "";
-    const iconSvg = FS_ICONS[file.kind] || FS_ICONS.file;
-    mainDiv.innerHTML = `<span class="fs-card-icon ${iconClass}">${iconSvg}</span>`;
-
-    const meta = document.createElement("div");
-    meta.className = "fs-card-meta";
-    const nameEl = document.createElement("strong");
-    nameEl.className = "media-name";
-    nameEl.textContent = file.name;
-    nameEl.title = file.name;
-    const subEl = document.createElement("span");
-    subEl.className = "media-size";
-    subEl.textContent = `${formatBytes(file.size)} · ${file.kind} · ${formatTime(file.modified)}`;
-    meta.append(nameEl, subEl);
-    mainDiv.appendChild(meta);
-
-    const actions = document.createElement("div");
-    actions.className = "fs-card-actions";
-
-    if (file.editable) {
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.className = "btn primary small";
-      editBtn.textContent = "Edit";
-      editBtn.addEventListener("click", () => openEditorForFile(file.path, file.name));
-      actions.appendChild(editBtn);
-    }
-
-    const dlBtn = document.createElement("a");
-    dlBtn.className = "btn secondary small";
-    dlBtn.href = PocketAPI.mediaUrl(file.url, { download: "1" });
-    dlBtn.textContent = "Download";
-
-    const moveBtn = document.createElement("button");
-    moveBtn.type = "button";
-    moveBtn.className = "btn secondary small";
-    moveBtn.textContent = "Move";
-    moveBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openMoveModal([{ path: file.path, name: file.name, isDir: false }]);
-    });
-
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "btn secondary small";
-    renameBtn.textContent = "Rename";
-    renameBtn.addEventListener("click", () => openRenameModal(file.path, file.name));
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn secondary small danger";
-    delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () =>
-      openDeleteModal({ path: file.path, name: file.name, isDir: false })
-    );
-
-    actions.append(dlBtn, moveBtn, renameBtn, delBtn);
-    row.addEventListener("click", (e) => {
-      if (!state.selectMode || e.target.closest("button, a")) return;
-      toggleSelectPath(file.path, row);
-    });
-    row.append(check, mainDiv, actions);
-    els.list.appendChild(row);
   }
 }
 
@@ -813,6 +667,11 @@ function openNewFileEditor() {
 async function openEditorForFile(relPath, fileName) {
   const params = new URLSearchParams({ scope: state.scope, path: relPath });
   const res = await PocketAPI.apiFetch(`/api/admin/fs/read?${params.toString()}`);
+  if (res.status === 401) {
+    PocketAPI.clearToken();
+    window.location.replace("/admin-login.html");
+    return;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     showToast(data.error || "Cannot open file", "error");
@@ -951,6 +810,10 @@ document.querySelectorAll("[data-scope]").forEach((btn) => {
     state.dir = "";
     state.search = "";
     els.filterInput.value = "";
+    if (state.selectedPaths.size) {
+      state.selectedPaths.clear();
+      updateBulkBar();
+    }
     closeSidebar();
     syncScopeButtons();
     loadRootDirectory();
@@ -1174,7 +1037,7 @@ if (els.moveForm) {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         const count = (data.moved || state.moveItems).length;
-        const scopeLabel = state.scope === "media" ? "Media Root" : "Mobile Root";
+        const scopeLabel = state.scope === "media" ? "Media Root" : "Server Root";
         const targetLabel = data.dest_dir || scopeLabel;
         closeMoveModal();
         if (state.selectMode) setSelectMode(false);

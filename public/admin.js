@@ -167,7 +167,8 @@ function applyAccountFilter() {
     if (match) visible += 1;
   });
   if (els.usersEmpty) {
-    els.usersEmpty.hidden = visible > 0 || Boolean(q);
+    els.usersEmpty.textContent = q ? "No matching accounts." : "No registered user accounts yet.";
+    els.usersEmpty.hidden = q ? visible > 0 : els.userList.children.length > 1;
   }
 }
 
@@ -237,8 +238,20 @@ async function setUserRole(username, nextRole) {
   }
 }
 
+function distinctDbUsers(data) {
+  const primaryLower = String(data?.primary_admin || "").trim().toLowerCase();
+  const seen = new Set();
+  const raw = Array.isArray(data?.users) ? data.users : [];
+  return raw.filter((u) => {
+    const key = String(u?.username || "").trim().toLowerCase();
+    if (!key || key === primaryLower || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function renderUsers(data) {
-  const dbUsers = data.users || [];
+  const dbUsers = distinctDbUsers(data);
   const totalCount = dbUsers.length + 1;
   els.usersCountBadge.textContent = `${totalCount} ${totalCount === 1 ? "account" : "accounts"}`;
   els.userList.innerHTML = "";
@@ -393,7 +406,7 @@ async function loadAdminOverview({ silent = false } = {}) {
     const summary = data.data_summary || {};
     const vault = summary.vault || {};
     const vectors = summary.vectors || {};
-    const usersList = Array.isArray(data.users) ? data.users : [];
+    const usersList = distinctDbUsers(data);
     const adminCount = usersList.filter((u) => u.role === "admin").length;
 
     if (els.vaultFiles) {
