@@ -5951,3 +5951,100 @@ body.is-select-mode .is-selected .pn-select-check {
   border: 1px dashed var(--border);
   border-radius: 10px;
 }
+
+/* Folder 3-dot menu button & floating popover */
+.dot-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.dot-menu-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.dot-menu-btn:active {
+  transform: scale(0.92);
+  background: var(--border);
+}
+
+.media-card .dot-menu-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.dot-menu-popover {
+  position: fixed;
+  z-index: 80;
+  min-width: 184px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 40px -14px rgba(15, 23, 42, 0.28);
+  transform-origin: top right;
+  animation: pnModalPop 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dot-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.dot-menu-item:hover {
+  background: var(--surface-strong);
+}
+
+.dot-menu-item:active {
+  background: var(--bg-elevated);
+  transform: scale(0.98);
+}
+
+.dot-menu-item.danger {
+  color: #dc2626;
+}
+
+.dot-menu-item.danger:hover {
+  background: #fef2f2;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .dot-menu-btn:hover {
+    border-color: var(--border);
+    color: var(--muted);
+  }
+
+  .dot-menu-item:hover {
+    background: transparent;
+  }
+
+  .dot-menu-item.danger:hover {
+    background: transparent;
+  }
+}

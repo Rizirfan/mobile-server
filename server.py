@@ -2582,6 +2582,49 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, status=400)
             return
 
+        if route == "/api/media/rename":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            try:
+                data = self._read_json_body()
+                rel_path = str(data.get("path") or "").strip()
+                new_name = sanitize_filename(str(data.get("new_name") or ""), allow_hidden=False)
+                src = safe_media_path(rel_path)
+                if src == MEDIA_ROOT:
+                    raise ValueError("Cannot rename root directory")
+                if not src.exists():
+                    self._send_json({"error": "Item not found"}, status=404)
+                    return
+                clean_rel = src.relative_to(MEDIA_ROOT).as_posix()
+                was_dir = src.is_dir()
+                if was_dir:
+                    if not is_admin and not USER_DB.is_folder_owner(clean_rel, auth_user):
+                        self._send_json(
+                            {"error": "Users can only rename folders they created"},
+                            status=403,
+                        )
+                        return
+                elif not is_admin and not USER_DB.is_file_owner(clean_rel, auth_user):
+                    self._send_json(
+                        {"error": "Users can only rename files they created"},
+                        status=403,
+                    )
+                    return
+                dest = src.with_name(new_name)
+                if safe_media_path(dest.relative_to(MEDIA_ROOT).as_posix()) != dest:
+                    raise PermissionError("Invalid target path")
+                if dest.exists():
+                    self._send_json({"error": "An item with that name already exists"}, status=409)
+                    return
+                src.rename(dest)
+                sync_media_state_after_move(src, dest, was_dir)
+                self._send_json({"ok": True, "path": dest.relative_to(MEDIA_ROOT).as_posix()})
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
         if route == "/api/media/move":
             if not self._require_auth_json():
                 return
