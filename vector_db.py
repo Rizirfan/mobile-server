@@ -265,8 +265,11 @@ class BaseVectorDB:
                 scanned += 1
                 rel = entry.relative_to(media_root).as_posix()
                 seen_ids.add(f"file:{rel}")
-                if self.index_file(media_root, entry, classify_fn(entry)):
-                    indexed += 1
+                try:
+                    if self.index_file(media_root, entry, classify_fn(entry)):
+                        indexed += 1
+                except Exception as exc:
+                    print(f"[VectorDB] Skipped indexing {rel}: {exc}", flush=True)
 
         removed = 0
         for stale_id in self._list_file_doc_ids():
@@ -616,8 +619,18 @@ class PocketBaseVectorDB(BaseVectorDB):
 
     def _ensure_collection(self) -> None:
         encoded_col = urllib.parse.quote(self.collection, safe="")
-        status, _ = self._request("GET", f"/api/collections/{encoded_col}")
+        status, existing_col = self._request("GET", f"/api/collections/{encoded_col}")
         if status == 200:
+            # Ensure existing content text field allows >5000 chars for indexed text files
+            field_list = existing_col.get("fields") or existing_col.get("schema") or []
+            needs_patch = False
+            for f in field_list:
+                if isinstance(f, dict) and f.get("name") == "content" and int(f.get("max") or 0) < 100000:
+                    f["max"] = 100000
+                    needs_patch = True
+            if needs_patch:
+                key = "fields" if "fields" in existing_col else "schema"
+                self._request("PATCH", f"/api/collections/{encoded_col}", {key: field_list})
             return
         if status != 404:
             raise RuntimeError(f"PocketBase collection check failed (HTTP {status})")
@@ -626,7 +639,7 @@ class PocketBaseVectorDB(BaseVectorDB):
             {"name": "doc_id", "type": "text", "required": True},
             {"name": "kind", "type": "text", "required": True},
             {"name": "title", "type": "text", "required": False},
-            {"name": "content", "type": "text", "required": False},
+            {"name": "content", "type": "text", "required": False, "max": 100000},
             {"name": "metadata", "type": "json", "required": False},
             {"name": "vector", "type": "json", "required": True},
             {"name": "dim", "type": "number", "required": True},
@@ -749,8 +762,8 @@ class PocketBaseVectorDB(BaseVectorDB):
         record_payload = {
             "doc_id": clean_id,
             "kind": clean_kind,
-            "title": clean_title,
-            "content": clean_content,
+            "title": clean_title[:4900],
+            "content": clean_content[:99000],
             "metadata": meta_obj,
             "vector": norm_vec,
             "dim": dim,
