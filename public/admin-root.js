@@ -14,6 +14,10 @@ const state = {
   uploadController: null,
   hasLoadedOnce: false,
   loadSeq: 0,
+  selectMode: false,
+  selectedPaths: new Set(),
+  moveItems: [],
+  moveBrowseDir: "",
 };
 
 const els = {
@@ -26,6 +30,7 @@ const els = {
   breadcrumbs: document.getElementById("fs-breadcrumbs"),
   filterInput: document.getElementById("fs-filter-input"),
   sortSelect: document.getElementById("fs-sort-select"),
+  selectToggle: document.getElementById("fs-select-toggle"),
   viewListBtn: document.getElementById("fs-view-list"),
   viewGridBtn: document.getElementById("fs-view-grid"),
   refreshBtn: document.getElementById("fs-refresh-btn"),
@@ -66,6 +71,21 @@ const els = {
   renameForm: document.getElementById("fs-rename-form"),
   renameInput: document.getElementById("fs-rename-input"),
   renameCancel: document.getElementById("fs-rename-cancel"),
+  moveModal: document.getElementById("fs-move-modal"),
+  moveBg: document.getElementById("fs-move-bg"),
+  moveForm: document.getElementById("fs-move-form"),
+  moveTitle: document.getElementById("fs-move-title"),
+  moveNewLabel: document.getElementById("fs-move-new-label"),
+  moveNewInput: document.getElementById("fs-move-new-folder"),
+  moveCrumbs: document.getElementById("fs-move-crumbs"),
+  moveFolderList: document.getElementById("fs-move-folder-list"),
+  moveCancel: document.getElementById("fs-move-cancel"),
+  moveSubmit: document.getElementById("fs-move-submit"),
+  bulkBar: document.getElementById("fs-bulk-bar"),
+  bulkCount: document.getElementById("fs-bulk-count"),
+  bulkAll: document.getElementById("fs-bulk-all"),
+  bulkMove: document.getElementById("fs-bulk-move"),
+  bulkCancel: document.getElementById("fs-bulk-cancel"),
   deleteModal: document.getElementById("fs-delete-modal"),
   deleteBg: document.getElementById("fs-delete-bg"),
   deleteTitle: document.getElementById("fs-delete-title"),
@@ -208,11 +228,170 @@ function renderFilteredList() {
   els.list.innerHTML = "";
   els.empty.hidden = total > 0;
 
+function updateBulkBar() {
+  const count = state.selectedPaths.size;
+  if (els.bulkCount) els.bulkCount.textContent = `${count} selected`;
+  if (els.bulkMove) els.bulkMove.disabled = count === 0;
+  if (els.bulkBar) els.bulkBar.hidden = !state.selectMode;
+}
+
+function setSelectMode(enabled) {
+  state.selectMode = Boolean(enabled);
+  document.body.classList.toggle("is-select-mode", state.selectMode);
+  if (els.selectToggle) {
+    els.selectToggle.classList.toggle("active-pill", state.selectMode);
+    els.selectToggle.setAttribute("aria-pressed", String(state.selectMode));
+    els.selectToggle.textContent = state.selectMode ? "Cancel" : "Select";
+  }
+  if (!state.selectMode) {
+    state.selectedPaths.clear();
+  }
+  updateBulkBar();
+  renderFilteredList();
+}
+
+function toggleSelectPath(relPath, cardEl) {
+  if (!relPath) return;
+  if (state.selectedPaths.has(relPath)) {
+    state.selectedPaths.delete(relPath);
+    if (cardEl) cardEl.classList.remove("is-selected");
+  } else {
+    state.selectedPaths.add(relPath);
+    if (cardEl) cardEl.classList.add("is-selected");
+  }
+  updateBulkBar();
+}
+
+function syncMoveSubmitLabel() {
+  if (!els.moveSubmit || !els.moveNewInput) return;
+  const newName = els.moveNewInput.value.trim();
+  els.moveSubmit.textContent = newName ? `Create "${newName}" & Move` : "Move Here";
+}
+
+function closeMoveModal() {
+  state.moveItems = [];
+  if (els.moveModal) els.moveModal.hidden = true;
+}
+
+function isMoveBlockedFolder(folderPath) {
+  return state.moveItems.some(
+    (item) => item.isDir && (folderPath === item.path || folderPath.startsWith(`${item.path}/`))
+  );
+}
+
+async function loadMoveFolders(dir) {
+  state.moveBrowseDir = dir || "";
+  if (els.moveNewLabel) {
+    const scopeLabel = state.scope === "media" ? "Media Root" : "Mobile Root";
+    const locLabel = state.moveBrowseDir ? `"${state.moveBrowseDir}"` : scopeLabel;
+    els.moveNewLabel.textContent = `Create a new folder inside ${locLabel} & move here`;
+  }
+  if (els.moveCrumbs) {
+    els.moveCrumbs.innerHTML = "";
+    const rootBtn = document.createElement("button");
+    rootBtn.type = "button";
+    rootBtn.className = "move-crumb-btn";
+    rootBtn.textContent = state.scope === "media" ? "Media Root" : "Mobile Root";
+    rootBtn.addEventListener("click", () => loadMoveFolders(""));
+    els.moveCrumbs.appendChild(rootBtn);
+    if (state.moveBrowseDir) {
+      let acc = "";
+      for (const part of state.moveBrowseDir.split("/").filter(Boolean)) {
+        acc = acc ? `${acc}/${part}` : part;
+        const target = acc;
+        const sep = document.createElement("span");
+        sep.textContent = "/";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "move-crumb-btn";
+        btn.textContent = part;
+        btn.addEventListener("click", () => loadMoveFolders(target));
+        els.moveCrumbs.append(sep, btn);
+      }
+    }
+  }
+  if (!els.moveFolderList) return;
+  els.moveFolderList.innerHTML = `<p class="move-empty-hint">Loading folders…</p>`;
+  try {
+    const params = new URLSearchParams({ scope: state.scope, dir: state.moveBrowseDir });
+    const res = await PocketAPI.apiFetch(`/api/admin/fs/list?${params.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      els.moveFolderList.innerHTML = `<p class="move-empty-hint">Could not load folders</p>`;
+      return;
+    }
+    const folders = (data.folders || []).filter((f) => !isMoveBlockedFolder(f.path));
+    els.moveFolderList.innerHTML = "";
+    if (state.moveBrowseDir) {
+      const parentDir = state.moveBrowseDir.split("/").slice(0, -1).join("/");
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "move-folder-item";
+      upBtn.innerHTML = `<span class="move-folder-item-left"><span>..</span><span class="move-folder-item-name">Parent folder</span></span>`;
+      upBtn.addEventListener("click", () => loadMoveFolders(parentDir));
+      els.moveFolderList.appendChild(upBtn);
+    }
+    if (!folders.length) {
+      const empty = document.createElement("p");
+      empty.className = "move-empty-hint";
+      empty.textContent = "No subfolders here — enter a new folder name above or click Move Here.";
+      els.moveFolderList.appendChild(empty);
+      return;
+    }
+    for (const folder of folders) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "move-folder-item";
+      btn.innerHTML = `
+        <span class="move-folder-item-left">
+          <span class="fs-card-icon folder" style="width:28px;height:28px;border-radius:8px;">${FS_ICONS.folder}</span>
+          <span class="move-folder-item-name"></span>
+        </span>
+        <span class="media-size">Open ›</span>
+      `;
+      btn.querySelector(".move-folder-item-name").textContent = folder.name;
+      btn.addEventListener("click", () => loadMoveFolders(folder.path));
+      els.moveFolderList.appendChild(btn);
+    }
+  } catch {
+    els.moveFolderList.innerHTML = `<p class="move-empty-hint">Connection error loading folders</p>`;
+  }
+}
+
+function openMoveModal(items) {
+  const list = Array.isArray(items) ? items.filter((i) => i && i.path) : [];
+  if (!list.length || !els.moveModal) return;
+  state.moveItems = list;
+  if (els.moveTitle) {
+    els.moveTitle.textContent =
+      list.length === 1 ? `Move "${list[0].name}"` : `Move ${list.length} items`;
+  }
+  if (els.moveNewInput) {
+    els.moveNewInput.value = "";
+  }
+  syncMoveSubmitLabel();
+  els.moveModal.hidden = false;
+  loadMoveFolders(state.dir);
+  if (els.moveNewInput) {
+    setTimeout(() => els.moveNewInput.focus(), 40);
+  }
+}
+
   for (const folder of folders) {
     const row = document.createElement("article");
     row.className = "card fs-explorer-card";
+    if (state.selectedPaths.has(folder.path)) row.classList.add("is-selected");
+
+    const check = document.createElement("span");
+    check.className = "pn-select-check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
 
     const openFolder = () => {
+      if (state.selectMode) {
+        toggleSelectPath(folder.path, row);
+        return;
+      }
       state.dir = folder.path;
       state.search = "";
       els.filterInput.value = "";
@@ -246,6 +425,15 @@ function renderFilteredList() {
     openBtn.textContent = "Open";
     openBtn.addEventListener("click", openFolder);
 
+    const moveBtn = document.createElement("button");
+    moveBtn.type = "button";
+    moveBtn.className = "btn secondary small";
+    moveBtn.textContent = "Move";
+    moveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openMoveModal([{ path: folder.path, name: folder.name, isDir: true }]);
+    });
+
     const renameBtn = document.createElement("button");
     renameBtn.type = "button";
     renameBtn.className = "btn secondary small";
@@ -260,14 +448,24 @@ function renderFilteredList() {
       openDeleteModal({ path: folder.path, name: folder.name, isDir: true })
     );
 
-    actions.append(openBtn, renameBtn, delBtn);
-    row.append(mainBtn, actions);
+    actions.append(openBtn, moveBtn, renameBtn, delBtn);
+    row.addEventListener("click", (e) => {
+      if (!state.selectMode || e.target.closest("button, a")) return;
+      toggleSelectPath(folder.path, row);
+    });
+    row.append(check, mainBtn, actions);
     els.list.appendChild(row);
   }
 
   for (const file of files) {
     const row = document.createElement("article");
     row.className = "card fs-explorer-card";
+    if (state.selectedPaths.has(file.path)) row.classList.add("is-selected");
+
+    const check = document.createElement("span");
+    check.className = "pn-select-check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
 
     const mainDiv = document.createElement("div");
     mainDiv.className = "fs-card-main static";
@@ -304,6 +502,15 @@ function renderFilteredList() {
     dlBtn.href = PocketAPI.mediaUrl(file.url, { download: "1" });
     dlBtn.textContent = "Download";
 
+    const moveBtn = document.createElement("button");
+    moveBtn.type = "button";
+    moveBtn.className = "btn secondary small";
+    moveBtn.textContent = "Move";
+    moveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openMoveModal([{ path: file.path, name: file.name, isDir: false }]);
+    });
+
     const renameBtn = document.createElement("button");
     renameBtn.type = "button";
     renameBtn.className = "btn secondary small";
@@ -318,8 +525,12 @@ function renderFilteredList() {
       openDeleteModal({ path: file.path, name: file.name, isDir: false })
     );
 
-    actions.append(dlBtn, renameBtn, delBtn);
-    row.append(mainDiv, actions);
+    actions.append(dlBtn, moveBtn, renameBtn, delBtn);
+    row.addEventListener("click", (e) => {
+      if (!state.selectMode || e.target.closest("button, a")) return;
+      toggleSelectPath(file.path, row);
+    });
+    row.append(check, mainDiv, actions);
     els.list.appendChild(row);
   }
 }
@@ -390,6 +601,16 @@ async function loadRootDirectory() {
     state.folders = data.folders || [];
     state.files = data.files || [];
     state.hasLoadedOnce = true;
+    if (state.selectedPaths.size) {
+      const validPaths = new Set([
+        ...state.folders.map((f) => f.path),
+        ...state.files.map((f) => f.path),
+      ]);
+      for (const p of Array.from(state.selectedPaths)) {
+        if (!validPaths.has(p)) state.selectedPaths.delete(p);
+      }
+      updateBulkBar();
+    }
 
     const stg = data.storage || {};
     const usedPct = stg.total_bytes
@@ -729,6 +950,95 @@ els.deleteConfirm.addEventListener("click", async () => {
   }
 });
 
+if (els.selectToggle) {
+  els.selectToggle.addEventListener("click", () => setSelectMode(!state.selectMode));
+}
+if (els.bulkCancel) {
+  els.bulkCancel.addEventListener("click", () => setSelectMode(false));
+}
+if (els.bulkAll) {
+  els.bulkAll.addEventListener("click", () => {
+    const q = state.search.trim().toLowerCase();
+    let folders = q ? state.folders.filter((f) => f.name.toLowerCase().includes(q)) : state.folders;
+    let files = q ? state.files.filter((f) => f.name.toLowerCase().includes(q)) : state.files;
+    if (state.filterKind === "folder") {
+      files = [];
+    } else if (state.filterKind === "editable") {
+      folders = [];
+      files = files.filter((f) => f.editable);
+    } else if (state.filterKind === "media") {
+      folders = [];
+      files = files.filter((f) => ["video", "image", "audio"].includes(f.kind));
+    }
+    const allPaths = [...folders.map((f) => f.path), ...files.map((f) => f.path)];
+    const allSelected = allPaths.length > 0 && allPaths.every((p) => state.selectedPaths.has(p));
+    state.selectedPaths.clear();
+    if (!allSelected) {
+      allPaths.forEach((p) => state.selectedPaths.add(p));
+    }
+    updateBulkBar();
+    renderFilteredList();
+  });
+}
+if (els.bulkMove) {
+  els.bulkMove.addEventListener("click", () => {
+    const byPath = new Map([
+      ...state.folders.map((f) => [f.path, { path: f.path, name: f.name, isDir: true }]),
+      ...state.files.map((f) => [f.path, { path: f.path, name: f.name, isDir: false }]),
+    ]);
+    const items = Array.from(state.selectedPaths).map((p) => byPath.get(p)).filter(Boolean);
+    openMoveModal(items);
+  });
+}
+
+if (els.moveCancel) els.moveCancel.addEventListener("click", closeMoveModal);
+if (els.moveBg) els.moveBg.addEventListener("click", closeMoveModal);
+if (els.moveNewInput) els.moveNewInput.addEventListener("input", syncMoveSubmitLabel);
+if (els.moveForm) {
+  els.moveForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.moveItems.length) return;
+    const newFolder = els.moveNewInput ? els.moveNewInput.value.trim() : "";
+    if (els.moveSubmit) els.moveSubmit.disabled = true;
+    try {
+      const res = await PocketAPI.apiFetch("/api/admin/fs/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: state.scope,
+          paths: state.moveItems.map((i) => i.path),
+          dest_dir: state.moveBrowseDir,
+          new_folder: newFolder,
+        }),
+      });
+      if (res.status === 401) {
+        PocketAPI.clearToken();
+        window.location.replace("/admin-login.html");
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const count = (data.moved || state.moveItems).length;
+        const scopeLabel = state.scope === "media" ? "Media Root" : "Mobile Root";
+        const targetLabel = data.dest_dir || scopeLabel;
+        closeMoveModal();
+        if (state.selectMode) setSelectMode(false);
+        showToast(
+          `Moved ${count} ${count === 1 ? "item" : "items"} to "${targetLabel}"`,
+          "success"
+        );
+        await loadRootDirectory();
+      } else {
+        showToast(data.error || "Could not move item", "error");
+      }
+    } catch {
+      showToast("Connection error while moving", "error");
+    } finally {
+      if (els.moveSubmit) els.moveSubmit.disabled = false;
+    }
+  });
+}
+
 els.uploadInput.addEventListener("change", (e) => handleUploads(e.target.files));
 els.uploadMobile.addEventListener("change", (e) => handleUploads(e.target.files));
 
@@ -757,6 +1067,7 @@ els.logoutBtn.addEventListener("click", async () => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (els.moveModal && !els.moveModal.hidden) closeMoveModal();
   if (!els.editorModal.hidden) closeEditorModal();
   if (!els.mkdirModal.hidden) closeMkdirModal();
   if (!els.renameModal.hidden) closeRenameModal();

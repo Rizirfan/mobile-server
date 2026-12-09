@@ -479,6 +479,162 @@ def sync_media_state_after_delete(target: Path, was_dir: bool) -> None:
         VECTOR_DB.delete(f"file:{rel}")
 
 
+def sync_media_state_after_move(src: Path, dest: Path, was_dir: bool) -> None:
+    try:
+        old_rel = src.relative_to(MEDIA_ROOT).as_posix()
+        src_in_media = bool(old_rel and old_rel != ".")
+    except ValueError:
+        old_rel = ""
+        src_in_media = False
+    try:
+        new_rel = dest.relative_to(MEDIA_ROOT).as_posix()
+        dest_in_media = bool(new_rel and new_rel != ".")
+    except ValueError:
+        new_rel = ""
+        dest_in_media = False
+
+    if src_in_media and dest_in_media:
+        if was_dir:
+            USER_DB.move_folder_tree(old_rel, new_rel)
+            VECTOR_DB.delete_prefix(f"file:{old_rel}/")
+            threading.Thread(
+                target=VECTOR_DB.sync_vault,
+                args=(MEDIA_ROOT, classify_file),
+                daemon=True,
+            ).start()
+        else:
+            USER_DB.move_file_record(old_rel, new_rel)
+            VECTOR_DB.delete(f"file:{old_rel}")
+            VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
+    elif src_in_media:
+        sync_media_state_after_delete(src, was_dir)
+    elif dest_in_media:
+        if was_dir:
+            threading.Thread(
+                target=VECTOR_DB.sync_vault,
+                args=(MEDIA_ROOT, classify_file),
+                daemon=True,
+            ).start()
+        else:
+            sync_media_vector_after_write(dest)
+
+
+def _folder_has_unowned_items(folder: Path, username: str | None) -> bool:
+    owned_folders = USER_DB.owned_folders(username)
+    owned_files = USER_DB.owned_files(username)
+    for item in folder.rglob("*"):
+        if item.name.startswith("."):
+            return True
+        rel = item.relative_to(MEDIA_ROOT).as_posix()
+        if item.is_dir():
+            if rel not in owned_folders:
+                return True
+        elif item.is_file():
+            if rel not in owned_files:
+                return True
+    return False
+
+
+def _perform_move_items(
+    root: Path,
+    raw_paths: list[str],
+    dest_dir_rel: str,
+    new_folder: str,
+    *,
+    allow_hidden: bool,
+    block_hidden: bool,
+    restrict_new_folder_existing: bool,
+    auth_user: str | None,
+) -> tuple[int, dict]:
+    clean_inputs: list[str] = []
+    seen_inputs: set[str] = set()
+    for p in raw_paths:
+        s = str(p or "").strip()
+        if s and s not in seen_inputs:
+            seen_inputs.add(s)
+            clean_inputs.append(s)
+    if not clean_inputs:
+        return 400, {"error": "Select at least one file or folder to move"}
+
+    dest_parent = safe_scoped_path(root, dest_dir_rel, block_hidden=block_hidden)
+    if not dest_parent.is_dir():
+        return 404, {"error": "Destination folder not found"}
+
+    clean_new_folder = str(new_folder or "").strip()
+    created_folder = ""
+    if clean_new_folder:
+        folder_name = sanitize_filename(clean_new_folder, allow_hidden=allow_hidden)
+        parent_rel = "" if dest_parent == root else dest_parent.relative_to(root).as_posix()
+        dest_folder = safe_scoped_path(
+            root,
+            f"{parent_rel}/{folder_name}" if parent_rel else folder_name,
+            block_hidden=block_hidden,
+        )
+        existed_before = dest_folder.exists()
+        if dest_folder.is_file():
+            return 409, {"error": "A file with that folder name already exists"}
+        if restrict_new_folder_existing and existed_before:
+            return 403, {"error": "Folder already exists; standard users cannot modify existing folders"}
+    else:
+        dest_folder = dest_parent
+
+    planned: list[tuple[Path, Path, bool]] = []
+    seen_names: set[str] = set()
+    for rel_item in clean_inputs:
+        src = safe_scoped_path(root, rel_item, block_hidden=block_hidden)
+        if src == root:
+            return 400, {"error": "Cannot move root directory"}
+        if not src.exists():
+            return 404, {"error": f"Item not found: {rel_item}"}
+        was_dir = src.is_dir()
+        if was_dir and (dest_folder == src or src in dest_folder.parents):
+            return 400, {"error": f"Cannot move '{src.name}' into itself or its subfolder"}
+        if src.name in seen_names:
+            return 409, {"error": f"Duplicate item name '{src.name}' in selection"}
+        seen_names.add(src.name)
+        dest = dest_folder / src.name
+        if dest == src:
+            return 400, {"error": f"'{src.name}' is already in that folder"}
+        if dest.exists():
+            return 409, {"error": f"'{src.name}' already exists in the destination folder"}
+        planned.append((src, dest, was_dir))
+
+    if clean_new_folder:
+        existed_before = dest_folder.exists()
+        dest_folder.mkdir(exist_ok=True)
+        created_folder = "" if dest_folder == root else dest_folder.relative_to(root).as_posix()
+        if not existed_before and auth_user and dest_folder != root:
+            try:
+                media_rel = dest_folder.relative_to(MEDIA_ROOT).as_posix()
+                if media_rel and media_rel != ".":
+                    USER_DB.record_folder(media_rel, auth_user)
+            except ValueError:
+                pass
+
+    moved: list[dict] = []
+    for src, dest, was_dir in planned:
+        try:
+            src.rename(dest)
+        except OSError:
+            shutil.move(str(src), str(dest))
+        sync_media_state_after_move(src, dest, was_dir)
+        moved.append(
+            {
+                "from": src.relative_to(root).as_posix(),
+                "to": dest.relative_to(root).as_posix(),
+                "is_dir": was_dir,
+            }
+        )
+
+    final_dest_rel = "" if dest_folder == root else dest_folder.relative_to(root).as_posix()
+    return 200, {
+        "ok": True,
+        "dest_dir": final_dest_rel,
+        "created_folder": created_folder,
+        "moved": moved,
+    }
+
+
 def classify_file(path: Path) -> str:
     ext = path.suffix.lower()
     if ext in VIDEO_EXTS:
@@ -2257,16 +2413,36 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     return
                 was_dir = src.is_dir()
                 src.rename(dest)
-                sync_media_state_after_delete(src, was_dir)
-                if was_dir:
-                    threading.Thread(
-                        target=VECTOR_DB.sync_vault,
-                        args=(MEDIA_ROOT, classify_file),
-                        daemon=True,
-                    ).start()
-                else:
-                    sync_media_vector_after_write(dest)
+                sync_media_state_after_move(src, dest, was_dir)
                 self._send_json({"ok": True, "path": dest.relative_to(root).as_posix()})
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/fs/move":
+            admin_user = self._require_admin_json()
+            if not admin_user:
+                return
+            try:
+                data = self._read_json_body()
+                scope = str(data.get("scope") or "mobile")
+                raw_paths = data.get("paths")
+                if not isinstance(raw_paths, list):
+                    raw_paths = [data.get("path") or ""]
+                dest_dir = str(data.get("dest_dir") or "")
+                new_folder = str(data.get("new_folder") or "")
+                root = admin_root_for_scope(scope)
+                status, payload = _perform_move_items(
+                    root,
+                    raw_paths,
+                    dest_dir,
+                    new_folder,
+                    allow_hidden=True,
+                    block_hidden=False,
+                    restrict_new_folder_existing=False,
+                    auth_user=admin_user,
+                )
+                self._send_json(payload, status=status)
             except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return
@@ -2382,6 +2558,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                             status=403,
                         )
                         return
+                    if not is_admin and _folder_has_unowned_items(target, auth_user):
+                        self._send_json(
+                            {"error": "Folder contains items you did not create"},
+                            status=403,
+                        )
+                        return
                     shutil.rmtree(target)
                     USER_DB.delete_folder_tree(clean_rel)
                     VECTOR_DB.delete_prefix(f"file:{clean_rel}/")
@@ -2397,6 +2579,33 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     VECTOR_DB.delete(f"file:{clean_rel}")
                 self._send_json({"ok": True})
             except (ValueError, PermissionError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/media/move":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            try:
+                data = self._read_json_body()
+                raw_paths = data.get("paths")
+                if not isinstance(raw_paths, list):
+                    raw_paths = [data.get("path") or ""]
+                dest_dir = str(data.get("dest_dir") or "")
+                new_folder = str(data.get("new_folder") or "")
+                status, payload = _perform_move_items(
+                    MEDIA_ROOT,
+                    raw_paths,
+                    dest_dir,
+                    new_folder,
+                    allow_hidden=False,
+                    block_hidden=True,
+                    restrict_new_folder_existing=not is_admin,
+                    auth_user=auth_user,
+                )
+                self._send_json(payload, status=status)
+            except (ValueError, PermissionError, OSError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return
 

@@ -165,6 +165,13 @@
               <option value="newest">Newest</option>
               <option value="largest">Largest</option>
             </select>
+            <button
+              class="btn secondary small"
+              id="fs-select-toggle"
+              type="button"
+              aria-pressed="false"
+              title="Select files and folders to move"
+            >Select</button>
             <div class="view-toggle" role="group" aria-label="Layout view">
               <button class="view-btn active" id="fs-view-list" type="button" title="List view" aria-label="List view">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -252,6 +259,34 @@
         <button class="btn primary small" type="submit">Rename</button>
       </div>
     </form>
+  </div>
+
+  <!-- Admin Move to Folder Modal -->
+  <div class="modal" id="fs-move-modal" hidden>
+    <div class="modal-backdrop" id="fs-move-bg"></div>
+    <form class="modal-dialog card dialog-box move-dialog" id="fs-move-form">
+      <div class="modal-header">
+        <strong class="modal-title" id="fs-move-title">Move item</strong>
+        <button class="btn secondary small" id="fs-move-cancel" type="button">Cancel</button>
+      </div>
+      <div class="move-new-box">
+        <label class="move-new-label" for="fs-move-new-folder" id="fs-move-new-label">Create a new folder &amp; move into it</label>
+        <input class="input" type="text" id="fs-move-new-folder" placeholder="New folder name (optional)" autocomplete="off" />
+      </div>
+      <div class="move-crumbs" id="fs-move-crumbs"></div>
+      <div class="move-folder-list" id="fs-move-folder-list"></div>
+      <div class="dialog-actions">
+        <button class="btn primary small full-width" id="fs-move-submit" type="submit">Move Here</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Admin Bulk Action Bar -->
+  <div class="bulk-action-bar" id="fs-bulk-bar" hidden>
+    <span class="bulk-action-count" id="fs-bulk-count">0 selected</span>
+    <button class="btn secondary small" id="fs-bulk-all" type="button">All</button>
+    <button class="btn primary small" id="fs-bulk-move" type="button">Move</button>
+    <button class="btn secondary small" id="fs-bulk-cancel" type="button">Done</button>
   </div>
 
   <!-- Delete Confirm Modal -->

@@ -370,6 +370,59 @@ class SQLiteUserDB:
             )
             self._conn.commit()
 
+    def move_file_record(self, old_rel: str, new_rel: str) -> None:
+        clean_old = old_rel.strip("/")
+        clean_new = new_rel.strip("/")
+        if not clean_old or not clean_new or clean_old == clean_new:
+            return
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT owner, created_at FROM vault_files WHERE path = ?",
+                (clean_old,),
+            ).fetchone()
+            if row is not None:
+                self._conn.execute("DELETE FROM vault_files WHERE path = ?", (clean_new,))
+                self._conn.execute(
+                    "UPDATE vault_files SET path = ? WHERE path = ?",
+                    (clean_new, clean_old),
+                )
+            self._conn.commit()
+
+    def move_folder_tree(self, old_rel: str, new_rel: str) -> None:
+        clean_old = old_rel.strip("/")
+        clean_new = new_rel.strip("/")
+        if not clean_old or not clean_new or clean_old == clean_new:
+            return
+        old_prefix = f"{clean_old}/"
+        new_prefix = f"{clean_new}/"
+        with self._lock:
+            folder_rows = self._conn.execute(
+                "SELECT path FROM vault_folders WHERE path = ? OR path LIKE ?",
+                (clean_old, f"{old_prefix}%"),
+            ).fetchall()
+            for row in folder_rows:
+                cur_path = str(row["path"])
+                next_path = clean_new if cur_path == clean_old else f"{new_prefix}{cur_path[len(old_prefix):]}"
+                self._conn.execute("DELETE FROM vault_folders WHERE path = ?", (next_path,))
+                self._conn.execute(
+                    "UPDATE vault_folders SET path = ? WHERE path = ?",
+                    (next_path, cur_path),
+                )
+
+            file_rows = self._conn.execute(
+                "SELECT path FROM vault_files WHERE path LIKE ?",
+                (f"{old_prefix}%",),
+            ).fetchall()
+            for row in file_rows:
+                cur_path = str(row["path"])
+                next_path = f"{new_prefix}{cur_path[len(old_prefix):]}"
+                self._conn.execute("DELETE FROM vault_files WHERE path = ?", (next_path,))
+                self._conn.execute(
+                    "UPDATE vault_files SET path = ? WHERE path = ?",
+                    (next_path, cur_path),
+                )
+            self._conn.commit()
+
 
 UserDB = SQLiteUserDB
 
@@ -688,6 +741,70 @@ class PocketBaseUserDB:
         rec = self.client.find_first(self.FILES_COLLECTION, f"(path='{safe_path}')", fields="id")
         if rec and rec.get("id"):
             self.client.delete_record(self.FILES_COLLECTION, str(rec["id"]))
+
+    def move_file_record(self, old_rel: str, new_rel: str) -> None:
+        clean_old = old_rel.strip("/")
+        clean_new = new_rel.strip("/")
+        if not clean_old or not clean_new or clean_old == clean_new:
+            return
+        safe_old = escape_pb_filter(clean_old)
+        safe_new = escape_pb_filter(clean_new)
+        with self._lock:
+            old_rec = self.client.find_first(self.FILES_COLLECTION, f"(path='{safe_old}')", fields="id")
+            if not old_rec or not old_rec.get("id"):
+                return
+            dup_rec = self.client.find_first(self.FILES_COLLECTION, f"(path='{safe_new}')", fields="id")
+            if dup_rec and dup_rec.get("id"):
+                self.client.delete_record(self.FILES_COLLECTION, str(dup_rec["id"]))
+            self.client.update_record(self.FILES_COLLECTION, str(old_rec["id"]), {"path": clean_new})
+
+    def move_folder_tree(self, old_rel: str, new_rel: str) -> None:
+        clean_old = old_rel.strip("/")
+        clean_new = new_rel.strip("/")
+        if not clean_old or not clean_new or clean_old == clean_new:
+            return
+        safe_exact = escape_pb_filter(clean_old)
+        safe_prefix = escape_pb_filter(f"{clean_old}/")
+        old_prefix = f"{clean_old}/"
+        new_prefix = f"{clean_new}/"
+        with self._lock:
+            folder_rows = self.client.iter_records(
+                self.FOLDERS_COLLECTION,
+                filter_expr=f"(path='{safe_exact}' || path~'{safe_prefix}')",
+                fields="id,path",
+            )
+            for row in folder_rows:
+                cur_path = str(row.get("path") or "")
+                if cur_path != clean_old and not cur_path.startswith(old_prefix):
+                    continue
+                next_path = clean_new if cur_path == clean_old else f"{new_prefix}{cur_path[len(old_prefix):]}"
+                dup = self.client.find_first(
+                    self.FOLDERS_COLLECTION,
+                    f"(path='{escape_pb_filter(next_path)}')",
+                    fields="id",
+                )
+                if dup and dup.get("id") and dup["id"] != row["id"]:
+                    self.client.delete_record(self.FOLDERS_COLLECTION, str(dup["id"]))
+                self.client.update_record(self.FOLDERS_COLLECTION, str(row["id"]), {"path": next_path})
+
+            file_rows = self.client.iter_records(
+                self.FILES_COLLECTION,
+                filter_expr=f"(path~'{safe_prefix}')",
+                fields="id,path",
+            )
+            for row in file_rows:
+                cur_path = str(row.get("path") or "")
+                if not cur_path.startswith(old_prefix):
+                    continue
+                next_path = f"{new_prefix}{cur_path[len(old_prefix):]}"
+                dup = self.client.find_first(
+                    self.FILES_COLLECTION,
+                    f"(path='{escape_pb_filter(next_path)}')",
+                    fields="id",
+                )
+                if dup and dup.get("id") and dup["id"] != row["id"]:
+                    self.client.delete_record(self.FILES_COLLECTION, str(dup["id"]))
+                self.client.update_record(self.FILES_COLLECTION, str(row["id"]), {"path": next_path})
 
 
 def create_user_db(

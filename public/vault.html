@@ -221,6 +221,13 @@
                 </label>
                 <button
                   class="btn secondary small"
+                  id="vault-select-toggle"
+                  type="button"
+                  aria-pressed="false"
+                  title="Select files and folders to move"
+                >Select</button>
+                <button
+                  class="btn secondary small"
                   id="my-created-toggle"
                   type="button"
                   aria-pressed="false"
@@ -361,6 +368,34 @@
         <button class="btn primary small" type="submit">Create</button>
       </div>
     </form>
+  </div>
+
+  <!-- Move to Folder Dialog -->
+  <div class="modal" id="move-modal" hidden>
+    <div class="modal-backdrop" id="move-cancel-bg"></div>
+    <form class="modal-dialog card dialog-box move-dialog" id="move-form">
+      <div class="modal-header">
+        <strong class="modal-title" id="move-title">Move item</strong>
+        <button class="btn secondary small" id="move-cancel" type="button">Cancel</button>
+      </div>
+      <div class="move-new-box">
+        <label class="move-new-label" for="move-new-folder-input" id="move-new-label">Create a new folder &amp; move into it</label>
+        <input class="input" type="text" id="move-new-folder-input" placeholder="New folder name (optional)" autocomplete="off" />
+      </div>
+      <div class="move-crumbs" id="move-crumbs"></div>
+      <div class="move-folder-list" id="move-folder-list"></div>
+      <div class="dialog-actions">
+        <button class="btn primary small full-width" id="move-submit" type="submit">Move Here</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Bulk Action Bar -->
+  <div class="bulk-action-bar" id="vault-bulk-bar" hidden>
+    <span class="bulk-action-count" id="vault-bulk-count">0 selected</span>
+    <button class="btn secondary small" id="vault-bulk-all" type="button">All</button>
+    <button class="btn primary small" id="vault-bulk-move" type="button">Move</button>
+    <button class="btn secondary small" id="vault-bulk-cancel" type="button">Done</button>
   </div>
 
   <!-- Delete Confirm Dialog -->
