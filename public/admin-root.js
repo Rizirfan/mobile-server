@@ -232,6 +232,156 @@ function renderFilteredList() {
   els.list.innerHTML = "";
   els.empty.hidden = total > 0;
 
+// Render folders
+  for (const folder of folders) {
+    const row = document.createElement("article");
+    row.className = "card fs-explorer-card";
+    if (state.selectedPaths.has(folder.path)) row.classList.add("is-selected");
+
+    const check = document.createElement("span");
+    check.className = "pn-select-check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
+
+    const openFolder = () => {
+      if (state.selectMode) {
+        toggleSelectPath(folder.path, row);
+        return;
+      }
+      state.dir = folder.path;
+      state.search = "";
+      els.filterInput.value = "";
+      loadRootDirectory();
+    };
+
+    const mainBtn = document.createElement("button");
+    mainBtn.type = "button";
+    mainBtn.className = "fs-card-main";
+    mainInnerHTML = "<span class=\"fs-card-icon folder\">" + FS_ICONS.folder + "</span>";
+    mainBtn.addEventListener("click", openFolder);
+
+    const meta = document.createElement("div");
+    meta.className = "fs-card-meta";
+    const nameEl = document.createElement("strong");
+    nameEl.className = "media-name";
+    nameEl.textContent = folder.name;
+    nameEl.title = folder.name;
+    const subEl = document.createElement("span");
+    subEl.className = "media-size";
+    subEl.textContent = "Folder · " + formatTime(folder.modified);
+    meta.append(nameEl, subEl);
+
+    const actions = document.createElement("div");
+    actions.className = "fs-card-actions";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "btn secondary small";
+    openBtn.textContent = "Open";
+    openBtn.addEventListener("click", openFolder);
+
+    const moveBtn = document.createElement("button");
+    moveBtn.type = "button";
+    moveBtn.className = "btn secondary small";
+    moveBtn.textContent = "Move";
+    moveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openMoveModal([{ path: folder.path, name: folder.name, isDir: true }]);
+    });
+
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "btn secondary small";
+    renameBtn.textContent = "Rename";
+    renameBtn.addEventListener("click", () => openRenameModal(folder.path, folder.name));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn secondary small danger";
+    delBtn.textContent = "Delete";
+    delBtn.addEventListener("click", () => openDeleteModal({ path: folder.path, name: folder.name, isDir: true }));
+
+    actions.append(openBtn, moveBtn, renameBtn, delBtn);
+    row.addEventListener("click", (e) => {
+      if (!state.selectMode || e.target.closest("button, a")) return;
+      toggleSelectPath(folder.path, row);
+    });
+    row.append(check, mainBtn, actions);
+    els.list.appendChild(row);
+  }
+
+  // Render files
+  for (const file of files) {
+    const row = document.createElement("article");
+    row.className = "card fs-explorer-card";
+    if (state.selectedPaths.has(file.path)) row.classList.add("is-selected");
+
+    const check = document.createElement("span");
+    check.className = "pn-select-check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
+
+    const mainDiv = document.createElement("div");
+    mainDiv.className = "fs-card-main static";
+    const iconClass = file.kind === "video" ? "video" : file.kind === "audio" ? "audio" : "";
+    const iconSvg = FS_ICONS[file.kind] || FS_ICONS.file;
+    mainDiv.innerHTML = "<span class=\"fs-card-icon " + iconClass + "\">" + iconSvg + "</span>";
+
+    const meta = document.createElement("div");
+    meta.className = "fs-card-meta";
+    const nameEl = document.createElement("strong");
+    nameEl.className = "media-name";
+    nameEl.textContent = file.name;
+    nameEl.title = file.name;
+    const subEl = document.createElement("span");
+    subEl.className = "media-size";
+    subEl.textContent = formatBytes(file.size) + " · " + file.kind + " · " + formatTime(file.modified);
+    meta.append(nameEl, subEl);
+    mainDiv.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "fs-card-actions";
+
+    if (file.editable) {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn primary small";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => openEditorForFile(file.path, file.name));
+      actions.append(editBtn);
+    }
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "btn secondary small";
+    openBtn.textContent = "Open";
+    openBtn.addEventListener("click", () => {
+      state.dir = file.path;
+      state.search = "";
+      els.filterInput.value = "";
+      loadRootDirectory();
+    });
+
+    const moveBtn = document.createElement("button");
+    moveBtn.type = "button";
+    moveBtn.className = "btn secondary small";
+    moveBtn.textContent = "Move";
+    moveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openMoveModal([{ path: file.path, name: file.name, isDir: false }]);
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "btn secondary small danger";
+    deleteBtn.textContent = "Delete";
+    deleteBtn.addEventListener("click", () =>
+      openDeleteModal({ path: file.path, name: file.name, isDir: false }));
+
+    actions.append(openBtn, moveBtn, deleteBtn);
+    row.append(check, mainDiv, actions);
+    els.list.appendChild(row);
+  }
 function updateBulkBar() {
   const count = state.selectedPaths.size;
   if (els.bulkCount) els.bulkCount.textContent = `${count} selected`;
