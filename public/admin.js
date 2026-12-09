@@ -61,7 +61,7 @@ const els = {
   deskFsBtn: document.getElementById("adm-fs-btn"),
   pbNav: document.getElementById("adm-pb-nav"),
   pbTopBtn: document.getElementById("adm-pb-top-btn"),
-  pbDirectBtn: document.getElementById("adm-pb-direct-btn"),
+  pbProxyBtn: document.getElementById("adm-pb-proxy-btn"),
   pbOpenBtn: document.getElementById("adm-pb-open-btn"),
   pbState: document.getElementById("adm-pb-state"),
 };
@@ -417,30 +417,26 @@ async function loadAdminOverview({ silent = false } = {}) {
       link.href = pbHref;
       link.title = `Open PocketBase (${pbHref})`;
     });
-    if (els.pbDirectBtn) {
-      const directUrl = pb.direct_url || "";
-      els.pbDirectBtn.hidden = !directUrl || directUrl === pbHref;
-      if (directUrl) {
-        els.pbDirectBtn.href = directUrl;
-        els.pbDirectBtn.textContent = `Direct (:${pb.port || 8090})`;
-        els.pbDirectBtn.title = `Direct PocketBase redirect (${directUrl})`;
+    if (els.pbProxyBtn) {
+      const proxyHref = PocketAPI.pocketbaseProxyUrl(pb);
+      const isDirectLocal = /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i.test(pbHref);
+      els.pbProxyBtn.hidden = !pb.reachable || isDirectLocal;
+      if (pb.reachable) {
+        els.pbProxyBtn.href = proxyHref;
+        els.pbProxyBtn.title = "Open PocketBase via encrypted PocketNode proxy";
       }
     }
     if (els.pbState) {
-      const targetDisplay = (pb.direct_url || pbHref || "").replace(/^https?:\/\//, "").replace(/\/_\/$/, "");
+      const targetDisplay = (pbHref || pb.direct_url || "").replace(/^https?:\/\//, "").replace(/\/_\/$/, "");
       if (pb.reachable) {
         const parts = [];
         if (pb.auth_backend === "pocketbase") parts.push("Auth");
         if (pb.vector_backend === "pocketbase") parts.push("Vector");
-        els.pbState.textContent = `Online · ${parts.length ? parts.join(" + ") : targetDisplay || "Ready"}`;
-      } else if (pb.direct_url) {
-        els.pbState.textContent = `Direct · ${targetDisplay}`;
-      } else if (pb.configured) {
-        els.pbState.textContent = "Offline · SQLite fallback";
+        els.pbState.textContent = `Online · ${targetDisplay || (parts.length ? parts.join(" + ") : "Ready")}`;
       } else {
-        els.pbState.textContent = "SQLite · Direct :8090";
+        els.pbState.textContent = targetDisplay || "192.168.0.3:8090";
       }
-      els.pbState.title = pbHref || pb.direct_url || "PocketBase Admin UI";
+      els.pbState.title = pbHref || pb.direct_url || "http://192.168.0.3:8090/_/";
     }
     if (els.updatedAt) {
       const now = new Date();
@@ -484,19 +480,20 @@ async function loadAdminOverview({ silent = false } = {}) {
 
 els.refreshBtn.addEventListener("click", () => loadAdminOverview());
 
+const initialPbHref = PocketAPI.pocketbaseUrl(latestPocketbaseInfo);
 [els.pbNav, els.pbTopBtn, els.pbOpenBtn].forEach((link) => {
   if (!link) return;
+  link.href = initialPbHref;
+  link.title = `Open PocketBase (${initialPbHref})`;
   link.addEventListener("click", () => {
     link.href = PocketAPI.pocketbaseUrl(latestPocketbaseInfo);
     if (window.matchMedia("(max-width: 920px)").matches) closeSidebar();
   });
 });
 
-if (els.pbDirectBtn) {
-  els.pbDirectBtn.addEventListener("click", () => {
-    if (latestPocketbaseInfo && latestPocketbaseInfo.direct_url) {
-      els.pbDirectBtn.href = latestPocketbaseInfo.direct_url;
-    }
+if (els.pbProxyBtn) {
+  els.pbProxyBtn.addEventListener("click", () => {
+    els.pbProxyBtn.href = PocketAPI.pocketbaseProxyUrl(latestPocketbaseInfo);
   });
 }
 

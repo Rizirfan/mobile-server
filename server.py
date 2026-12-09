@@ -550,9 +550,10 @@ def _detect_lan_ip() -> str:
     except OSError:
         pass
     try:
-        ip = socket.gethostbyname(socket.gethostname())
-        if ip and not ip.startswith("127."):
-            return ip
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127."):
+                return ip
     except OSError:
         pass
     return ""
@@ -594,7 +595,7 @@ def _pb_port(upstream_url: str = "") -> int:
         return 8090
 
 
-def _pb_direct_url(upstream_url: str = "") -> str:
+def _pb_direct_url(upstream_url: str = "", req_host: str = "") -> str:
     if POCKETBASE_ADMIN_URL:
         parsed_admin = urlparse(POCKETBASE_ADMIN_URL)
         if parsed_admin.scheme in {"http", "https"} and parsed_admin.netloc:
@@ -603,6 +604,10 @@ def _pb_direct_url(upstream_url: str = "") -> str:
                 return f"{parsed_admin.scheme}://{parsed_admin.netloc}/_/"
             return f"{parsed_admin.scheme}://{parsed_admin.netloc}{path}/" if parsed_admin.path.endswith("/") else f"{parsed_admin.scheme}://{parsed_admin.netloc}{path}"
     port = _pb_port(upstream_url)
+    if req_host:
+        host_only = req_host.split(":", 1)[0].strip()
+        if host_only and LOCAL_HOST_RE.match(host_only) and host_only not in {"127.0.0.1", "localhost", "::1", "[::1]"}:
+            return f"http://{host_only}:{port}/_/"
     if upstream_url:
         parsed = urlparse(upstream_url)
         if parsed.hostname and parsed.hostname not in {"127.0.0.1", "localhost", "::1", "0.0.0.0"}:
@@ -610,9 +615,7 @@ def _pb_direct_url(upstream_url: str = "") -> str:
     lan_ip = _detect_lan_ip()
     if lan_ip:
         return f"http://{lan_ip}:{port}/_/"
-    if upstream_url:
-        return f"{upstream_url.rstrip('/')}/_/"
-    return f"http://127.0.0.1:{port}/_/"
+    return f"http://192.168.0.3:{port}/_/"
 
 
 def _probe_pb_health(upstream_url: str, timeout: float = 0.5) -> bool:
@@ -1709,7 +1712,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "auth_backend": getattr(USER_DB, "backend", "sqlite"),
                         "url": sanitize_pb_url(pb_up) if pb_up else "",
                         "port": _pb_port(pb_up),
-                        "direct_url": _pb_direct_url(pb_up),
+                        "direct_url": _pb_direct_url(pb_up, self.headers.get("Host", "").strip()),
                         "proxy_path": f"{PB_PROXY_PREFIX}/_/",
                     })(_pb_upstream_url()),
                     "users": USER_DB.list_users(),

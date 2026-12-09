@@ -4,6 +4,7 @@
   const CONFIG_SEEN_KEY = "pn_last_config_backend";
   const GIST_ID_KEY = "pn_discovery_gist_id";
   const PB_URL_KEY = "pn_pocketbase_url";
+  const DEFAULT_PB_URL = "http://192.168.0.3:8090/_/";
   const TOKEN_PREFIX = "pn_auth_token:";
   let lastDiscoveryAt = 0;
   let lastConfigFetchAt = 0;
@@ -408,17 +409,23 @@
     return normalized;
   }
 
+  function pocketbaseProxyUrl(pbInfo = null) {
+    const info = pbInfo && typeof pbInfo === "object" ? pbInfo : {};
+    const proxyPath = typeof pbInfo === "string" ? pbInfo : info.proxy_path || "/pb/_/";
+    const clean = proxyPath.startsWith("/") ? proxyPath : `/${proxyPath}`;
+    const base = getBackendUrl();
+    if (!base) return clean;
+    const url = new URL(clean, base);
+    const token = getToken();
+    if (token && !url.searchParams.has("token")) {
+      url.searchParams.set("token", token);
+    }
+    return url.href;
+  }
+
   function pocketbaseUrl(pbInfo = null) {
     if (typeof pbInfo === "string") {
-      const clean = pbInfo.startsWith("/") ? pbInfo : `/${pbInfo}`;
-      const base = getBackendUrl();
-      if (!base) return clean;
-      const url = new URL(clean, base);
-      const token = getToken();
-      if (token && !url.searchParams.has("token")) {
-        url.searchParams.set("token", token);
-      }
-      return url.href;
+      return normalizePocketbaseUrl(pbInfo) || pocketbaseProxyUrl(pbInfo);
     }
 
     const override = getPocketbaseOverride();
@@ -439,20 +446,11 @@
       // Ignore URL parse error
     }
 
-    if (!info.reachable && info.direct_url) {
+    if (info.direct_url) {
       return info.direct_url;
     }
 
-    const proxyPath = info.proxy_path || "/pb/_/";
-    const clean = proxyPath.startsWith("/") ? proxyPath : `/${proxyPath}`;
-    const base = getBackendUrl();
-    if (!base) return clean;
-    const url = new URL(clean, base);
-    const token = getToken();
-    if (token && !url.searchParams.has("token")) {
-      url.searchParams.set("token", token);
-    }
-    return url.href;
+    return DEFAULT_PB_URL;
   }
 
   function getCsrfToken() {
@@ -685,6 +683,7 @@
     mediaUrl,
     transcodeUrl,
     pocketbaseUrl,
+    pocketbaseProxyUrl,
     getPocketbaseOverride,
     setPocketbaseOverride,
     apiFetch,
