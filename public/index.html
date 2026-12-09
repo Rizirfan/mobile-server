@@ -48,32 +48,20 @@
       </div>
 
       <div class="portal-grid">
-        <button class="btn portal-card portal-user" type="button" aria-label="Open User Vault">
-          <div class="portal-icon user" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
-              <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
-              <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
-            </svg>
-          </div>
-          <div class="portal-copy">
-            <strong>User Vault</strong>
-            <span>Movies, photos, audio &amp; files</span>
-          </div>
-          <span class="portal-arrow" aria-hidden="true">Open →</span>
+        <button class="btn primary" type="button" aria-label="Open User Vault">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+            <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
+          </svg>
+          <span>User Vault</span>
         </button>
 
-        <button class="btn portal-card portal-admin" type="button" aria-label="Open Admin Console">
-          <div class="portal-icon admin" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
-              <path d="M24 6l14 6v10 c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
-              <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
-            </svg>
-          </div>
-          <div class="portal-copy">
-            <strong>Admin Console</strong>
-            <span>Server, accounts &amp; root files</span>
-          </div>
-          <span class="portal-arrow" aria-hidden="true">Sign in →</span>
+        <button class="btn primary" type="button" aria-label="Open Admin Console">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M24 6l14 6v10 c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+            <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <span>Admin Console</span>
         </button>
       </div>
 
@@ -251,14 +239,16 @@
     refreshStatus();
     initConnectPanel();
 
-    // Portal button click handlers
-    document.querySelectorAll('.portal-card').forEach(btn => {
+    // Open / Sign in button click handlers
+    document.querySelectorAll('.portal-grid .btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        const portal = btn.classList.contains('portal-user') ? '/vault.html' : '/admin-login.html';
+        const portal = btn.querySelector('span').textContent.includes('Admin')
+          ? '/admin-login.html'
+          : '/vault.html';
 
         // Show loading state
-        btn.querySelector('.portal-copy strong').textContent = 'Connecting…';
-        btn.querySelector('.portal-arrow').textContent = '→';
+        const span = btn.querySelector('span');
+        span.textContent = 'Connecting…';
         btn.disabled = true;
         btn.style.opacity = '0.7';
         btn.style.cursor = 'wait';
