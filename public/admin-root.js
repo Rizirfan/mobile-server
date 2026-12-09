@@ -629,6 +629,9 @@ async function loadRootDirectory() {
     updateCounts();
     renderBreadcrumbs(data.dir);
     renderFilteredList();
+    // Remove skeletons after data loads
+    els.list.innerHTML = "";
+    if (els.storageCard) els.storageCard.classList.remove("is-loading");
   } catch {
     if (seq === state.loadSeq) {
       els.list.innerHTML = "";
