@@ -1775,6 +1775,48 @@ code {
 }
 
 /* ============================================================
+   Loading state animations
+   ============================================================ */
+
+@keyframes pnLoaderRotate {
+  to { transform: rotate(360deg); }
+}
+
+.pn-loader {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: pnLoaderRotate 0.8s linear infinite;
+  display: inline-block;
+}
+
+.pn-loading-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 19, 24, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+.pn-loading-overlay.visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.pn-loading-overlay .pn-loader {
+  margin: auto;
+}
+
+/* ============================================================
    Admin console
    ============================================================ */
 

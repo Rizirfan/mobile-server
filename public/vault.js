@@ -782,4 +782,44 @@ document.addEventListener("keydown", (e) => {
 
 els.sortSelect.value = state.sort;
 applyViewMode();
+
+// --- loading animation feature for user pages during server connection ---
+const loadingOverlay = document.createElement("div");
+loadingOverlay.className = "pn-loading-overlay";
+loadingOverlay.hidden = true;
+loadingOverlay.innerHTML = '<div class="pn-loader"></div>';
+document.body.appendChild(loadingOverlay);
+
+// Show loading overlay during directory load
+const originalLoadDirectory = loadDirectory;
+loadDirectory = async function () {
+  loadingOverlay.hidden = false;
+  try {
+    return await originalLoadDirectory();
+  } finally {
+    loadingOverlay.hidden = true;
+  }
+};
+
+// Restore after fetch completes
+const originalFetch = window.PocketAPI.apiFetch;
+window.PocketAPI.apiFetch = function (path, opts) {
+  loadingOverlay.hidden = false;
+  return originalFetch.call(this, path, opts).finally(() => {
+    loadingOverlay.hidden = true;
+  });
+};
+
+// Restore ensureBackendReady behavior to hide loading after status checks
+const originalEnsure = PocketAPI.ensureBackendReady;
+PocketAPI.ensureBackendReady = function (force) {
+  loadingOverlay.hidden = false;
+  return originalEnsure.call(this, force).finally(() => {
+    loadingOverlay.hidden = true;
+  });
+};
+// -----------------------------------------------------------
+
+els.sortSelect.value = state.sort;
+applyViewMode();
 PocketAPI.ensureBackendReady(false).then(() => loadDirectory());
