@@ -23,7 +23,7 @@ import time
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from discovery import publish_discovery_url
-from user_db import DuplicateUserError, UserDB
+from user_db import DuplicateUserError, create_user_db
 from vector_db import create_vector_db
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -159,7 +159,13 @@ VECTOR_DB = create_vector_db(
     fallback_sqlite=POCKETBASE_FALLBACK_SQLITE,
 )
 AUTH_DB_PATH = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "users.db"))).expanduser().resolve()
-USER_DB = UserDB(AUTH_DB_PATH)
+USER_DB = create_user_db(
+    AUTH_DB_PATH,
+    pb_url=POCKETBASE_URL,
+    pb_email=POCKETBASE_ADMIN_EMAIL,
+    pb_password=POCKETBASE_ADMIN_PASSWORD,
+    fallback_sqlite=POCKETBASE_FALLBACK_SQLITE,
+)
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip().lower() not in {"0", "false", "no", "off"}
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
@@ -2010,8 +2016,9 @@ def main() -> None:
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
     print(f"Admin root:  {ADMIN_ROOT}", flush=True)
     vec_info = getattr(VECTOR_DB, "safe_url", None) or str(VECTOR_DB_PATH)
+    auth_info = getattr(USER_DB, "safe_url", None) or str(AUTH_DB_PATH)
     print(f"Vector DB:   {getattr(VECTOR_DB, 'backend', 'sqlite')} ({vec_info})", flush=True)
-    print(f"Auth DB:     {AUTH_DB_PATH}", flush=True)
+    print(f"Auth DB:     {getattr(USER_DB, 'backend', 'sqlite')} ({auth_info})", flush=True)
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):

@@ -1,4 +1,4 @@
-"""Thread-safe SQLite user store with PBKDF2-HMAC-SHA256 password hashing."""
+"""User credential, token revocation, and vault ownership store (PocketBase + SQLite fallback)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import secrets
 import sqlite3
 import threading
 import time
+
+from pb_client import PocketBaseClient, escape_pb_filter, open_pocketbase_client
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 PBKDF2_ITERATIONS = 200_000
@@ -48,10 +50,30 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-class UserDB:
-    """SQLite-backed user credential store for PocketNode."""
+def _validate_registration_input(
+    username: str,
+    password: str,
+    reserved_usernames: set[str] | None = None,
+) -> str:
+    clean_user = username.strip()
+    if not USERNAME_RE.match(clean_user):
+        raise ValueError("Username must be 3–32 characters (letters, digits, ., _, -)")
+    if not password.strip() or len(password) < 8:
+        raise ValueError("Password must be at least 8 non-space characters")
+    if len(password) > 256:
+        raise ValueError("Password is too long")
+
+    reserved = {u.lower() for u in (reserved_usernames or set()) if u}
+    if clean_user.lower() in reserved:
+        raise DuplicateUserError("Username already exists")
+    return clean_user
+
+
+class SQLiteUserDB:
+    """Thread-safe SQLite-backed user credential store for PocketNode."""
 
     def __init__(self, db_path: Path) -> None:
+        self.backend = "sqlite"
         self.db_path = Path(db_path).expanduser().resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -118,18 +140,7 @@ class UserDB:
             self._conn.close()
 
     def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
-        clean_user = username.strip()
-        if not USERNAME_RE.match(clean_user):
-            raise ValueError("Username must be 3–32 characters (letters, digits, ., _, -)")
-        if not password.strip() or len(password) < 8:
-            raise ValueError("Password must be at least 8 non-space characters")
-        if len(password) > 256:
-            raise ValueError("Password is too long")
-
-        reserved = {u.lower() for u in (reserved_usernames or set()) if u}
-        if clean_user.lower() in reserved:
-            raise DuplicateUserError("Username already exists")
-
+        clean_user = _validate_registration_input(username, password, reserved_usernames)
         pw_hash = hash_password(password)
         now = int(time.time())
         try:
@@ -358,3 +369,354 @@ class UserDB:
                 (clean_path,),
             )
             self._conn.commit()
+
+
+UserDB = SQLiteUserDB
+
+
+class PocketBaseUserDB:
+    """PocketBase-backed user accounts, token revocation, and vault ownership store."""
+
+    USERS_COLLECTION = "pn_users"
+    REVOKED_COLLECTION = "revoked_tokens"
+    FOLDERS_COLLECTION = "vault_folders"
+    FILES_COLLECTION = "vault_files"
+
+    def __init__(
+        self,
+        url: str,
+        admin_email: str,
+        admin_password: str,
+        *,
+        timeout: float = 10.0,
+        client: PocketBaseClient | None = None,
+    ) -> None:
+        self.backend = "pocketbase"
+        self.client = client or PocketBaseClient(url, admin_email, admin_password, timeout=timeout)
+        self.safe_url = self.client.safe_url
+        self._lock = threading.RLock()
+        self._ensure_collections()
+
+    def close(self) -> None:
+        return None
+
+    def _ensure_collections(self) -> None:
+        self.client.ensure_collection(
+            self.USERS_COLLECTION,
+            [
+                {"name": "username", "type": "text", "required": True},
+                {"name": "username_lower", "type": "text", "required": True},
+                {"name": "password_hash", "type": "text", "required": True, "max": 500},
+                {"name": "role", "type": "text", "required": True},
+                {"name": "token_version", "type": "number", "required": True},
+                {"name": "created_at", "type": "number", "required": True},
+                {"name": "last_login_at", "type": "number", "required": False},
+            ],
+            indexes=[
+                f"CREATE UNIQUE INDEX idx_{self.USERS_COLLECTION}_lower ON {self.USERS_COLLECTION} (username_lower)",
+            ],
+        )
+        self.client.ensure_collection(
+            self.REVOKED_COLLECTION,
+            [
+                {"name": "token_hash", "type": "text", "required": True},
+                {"name": "expires_at", "type": "number", "required": True},
+            ],
+            indexes=[
+                f"CREATE UNIQUE INDEX idx_{self.REVOKED_COLLECTION}_hash ON {self.REVOKED_COLLECTION} (token_hash)",
+            ],
+        )
+        for col in (self.FOLDERS_COLLECTION, self.FILES_COLLECTION):
+            self.client.ensure_collection(
+                col,
+                [
+                    {"name": "path", "type": "text", "required": True, "max": 1000},
+                    {"name": "owner", "type": "text", "required": True},
+                    {"name": "owner_lower", "type": "text", "required": True},
+                    {"name": "created_at", "type": "number", "required": True},
+                ],
+                indexes=[
+                    f"CREATE UNIQUE INDEX idx_{col}_path ON {col} (path)",
+                    f"CREATE INDEX idx_{col}_owner ON {col} (owner_lower)",
+                ],
+            )
+
+    def _find_user(self, username: str, fields: str = "id,username,role,token_version,password_hash") -> dict | None:
+        clean = username.strip()
+        if not clean:
+            return None
+        safe = escape_pb_filter(clean.lower())
+        return self.client.find_first(self.USERS_COLLECTION, f"(username_lower='{safe}')", fields=fields)
+
+    def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
+        clean_user = _validate_registration_input(username, password, reserved_usernames)
+        pw_hash = hash_password(password)
+        now = int(time.time())
+        with self._lock:
+            if self._find_user(clean_user, fields="id"):
+                raise DuplicateUserError("Username already exists")
+            status, data = self.client.create_record(
+                self.USERS_COLLECTION,
+                {
+                    "username": clean_user,
+                    "username_lower": clean_user.lower(),
+                    "password_hash": pw_hash,
+                    "role": "user",
+                    "token_version": 1,
+                    "created_at": now,
+                    "last_login_at": now,
+                },
+            )
+            if status == 400:
+                raise DuplicateUserError("Username already exists")
+            if status not in {200, 201}:
+                raise RuntimeError(data.get("message") or f"PocketBase register failed (HTTP {status})")
+        return {"username": clean_user, "role": "user", "created_at": now}
+
+    def authenticate(self, username: str, password: str) -> str | None:
+        clean_user = username.strip()
+        if not clean_user or not password:
+            return None
+        rec = self._find_user(clean_user, fields="id,username,password_hash")
+        if not rec or not verify_password(password, str(rec.get("password_hash") or "")):
+            return None
+        self.client.update_record(
+            self.USERS_COLLECTION,
+            str(rec["id"]),
+            {"last_login_at": int(time.time())},
+        )
+        return str(rec["username"])
+
+    def exists(self, username: str) -> bool:
+        return self._find_user(username, fields="id") is not None
+
+    def count(self) -> int:
+        return self.client.count_records(self.USERS_COLLECTION)
+
+    def get_role(self, username: str) -> str:
+        rec = self._find_user(username, fields="id,role")
+        if rec and rec.get("role") in {"admin", "user"}:
+            return str(rec["role"])
+        return "user"
+
+    def list_users(self) -> list[dict]:
+        rows = self.client.iter_records(
+            self.USERS_COLLECTION,
+            fields="id,username,role,created_at,last_login_at",
+            sort="-created_at,username",
+        )
+        return [
+            {
+                "id": row.get("id"),
+                "username": str(row.get("username") or ""),
+                "role": row["role"] if row.get("role") in {"admin", "user"} else "user",
+                "created_at": int(row.get("created_at") or 0),
+                "last_login_at": int(row.get("last_login_at") or 0),
+            }
+            for row in rows
+        ]
+
+    def get_token_version(self, username: str) -> int:
+        rec = self._find_user(username, fields="id,token_version")
+        if not rec:
+            return 0
+        return int(rec.get("token_version") or 1)
+
+    def revoke_token(self, token_hash: str, expires_at: int) -> None:
+        if not token_hash:
+            return
+        now = int(time.time())
+        with self._lock:
+            expired = self.client.iter_records(
+                self.REVOKED_COLLECTION,
+                filter_expr=f"(expires_at < {now})",
+                fields="id",
+            )
+            for rec in expired:
+                self.client.delete_record(self.REVOKED_COLLECTION, str(rec["id"]))
+
+            safe_hash = escape_pb_filter(token_hash)
+            existing = self.client.find_first(self.REVOKED_COLLECTION, f"(token_hash='{safe_hash}')", fields="id")
+            payload = {"token_hash": token_hash, "expires_at": int(expires_at)}
+            if existing and existing.get("id"):
+                self.client.update_record(self.REVOKED_COLLECTION, str(existing["id"]), payload)
+            else:
+                self.client.create_record(self.REVOKED_COLLECTION, payload)
+
+    def is_token_revoked(self, token_hash: str) -> bool:
+        if not token_hash:
+            return True
+        now = int(time.time())
+        safe_hash = escape_pb_filter(token_hash)
+        rec = self.client.find_first(
+            self.REVOKED_COLLECTION,
+            f"(token_hash='{safe_hash}')",
+            fields="id,expires_at",
+        )
+        return rec is not None and int(rec.get("expires_at") or 0) >= now
+
+    def set_role(self, username: str, role: str) -> bool:
+        if role not in {"admin", "user"}:
+            raise ValueError("Role must be 'admin' or 'user'")
+        with self._lock:
+            rec = self._find_user(username, fields="id,token_version")
+            if not rec or not rec.get("id"):
+                return False
+            next_ver = int(rec.get("token_version") or 1) + 1
+            status, _ = self.client.update_record(
+                self.USERS_COLLECTION,
+                str(rec["id"]),
+                {"role": role, "token_version": next_ver},
+            )
+            return status in {200, 201}
+
+    def delete_user(self, username: str) -> bool:
+        clean_user = username.strip()
+        if not clean_user:
+            return False
+        with self._lock:
+            rec = self._find_user(clean_user, fields="id")
+            if not rec or not rec.get("id"):
+                return False
+            if not self.client.delete_record(self.USERS_COLLECTION, str(rec["id"])):
+                return False
+            safe_owner = escape_pb_filter(clean_user.lower())
+            for col in (self.FOLDERS_COLLECTION, self.FILES_COLLECTION):
+                owned = self.client.iter_records(col, filter_expr=f"(owner_lower='{safe_owner}')", fields="id")
+                for item in owned:
+                    self.client.delete_record(col, str(item["id"]))
+            return True
+
+    def _record_owned(self, collection: str, rel_path: str, owner: str) -> None:
+        clean_path = rel_path.strip("/")
+        clean_owner = owner.strip()
+        if not clean_path or not clean_owner:
+            return
+        safe_path = escape_pb_filter(clean_path)
+        with self._lock:
+            if self.client.find_first(collection, f"(path='{safe_path}')", fields="id"):
+                return
+            self.client.create_record(
+                collection,
+                {
+                    "path": clean_path,
+                    "owner": clean_owner,
+                    "owner_lower": clean_owner.lower(),
+                    "created_at": int(time.time()),
+                },
+            )
+
+    def _is_owner(self, collection: str, rel_path: str, username: str | None) -> bool:
+        clean_path = rel_path.strip("/")
+        clean_user = (username or "").strip()
+        if not clean_path or not clean_user:
+            return False
+        safe_path = escape_pb_filter(clean_path)
+        safe_owner = escape_pb_filter(clean_user.lower())
+        return (
+            self.client.find_first(
+                collection,
+                f"(path='{safe_path}' && owner_lower='{safe_owner}')",
+                fields="id",
+            )
+            is not None
+        )
+
+    def _owned_paths(self, collection: str, username: str | None) -> set[str]:
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return set()
+        safe_owner = escape_pb_filter(clean_user.lower())
+        rows = self.client.iter_records(
+            collection,
+            filter_expr=f"(owner_lower='{safe_owner}')",
+            fields="id,path",
+        )
+        return {str(row["path"]) for row in rows if row.get("path")}
+
+    def record_folder(self, rel_path: str, owner: str) -> None:
+        self._record_owned(self.FOLDERS_COLLECTION, rel_path, owner)
+
+    def is_folder_owner(self, rel_path: str, username: str | None) -> bool:
+        return self._is_owner(self.FOLDERS_COLLECTION, rel_path, username)
+
+    def owned_folders(self, username: str | None) -> set[str]:
+        return self._owned_paths(self.FOLDERS_COLLECTION, username)
+
+    def delete_folder_tree(self, rel_path: str) -> None:
+        clean_path = rel_path.strip("/")
+        if not clean_path:
+            return
+        safe_exact = escape_pb_filter(clean_path)
+        safe_prefix = escape_pb_filter(f"{clean_path}/")
+        prefix = f"{clean_path}/"
+        with self._lock:
+            folder_rows = self.client.iter_records(
+                self.FOLDERS_COLLECTION,
+                filter_expr=f"(path='{safe_exact}' || path~'{safe_prefix}')",
+                fields="id,path",
+            )
+            for row in folder_rows:
+                p = str(row.get("path") or "")
+                if p == clean_path or p.startswith(prefix):
+                    self.client.delete_record(self.FOLDERS_COLLECTION, str(row["id"]))
+
+            file_rows = self.client.iter_records(
+                self.FILES_COLLECTION,
+                filter_expr=f"(path~'{safe_prefix}')",
+                fields="id,path",
+            )
+            for row in file_rows:
+                p = str(row.get("path") or "")
+                if p.startswith(prefix):
+                    self.client.delete_record(self.FILES_COLLECTION, str(row["id"]))
+
+    def record_file(self, rel_path: str, owner: str) -> None:
+        self._record_owned(self.FILES_COLLECTION, rel_path, owner)
+
+    def is_file_owner(self, rel_path: str, username: str | None) -> bool:
+        return self._is_owner(self.FILES_COLLECTION, rel_path, username)
+
+    def owned_files(self, username: str | None) -> set[str]:
+        return self._owned_paths(self.FILES_COLLECTION, username)
+
+    def delete_file_record(self, rel_path: str) -> None:
+        clean_path = rel_path.strip("/")
+        if not clean_path:
+            return
+        safe_path = escape_pb_filter(clean_path)
+        rec = self.client.find_first(self.FILES_COLLECTION, f"(path='{safe_path}')", fields="id")
+        if rec and rec.get("id"):
+            self.client.delete_record(self.FILES_COLLECTION, str(rec["id"]))
+
+
+def create_user_db(
+    db_path: Path,
+    *,
+    pb_url: str = "",
+    pb_email: str = "",
+    pb_password: str = "",
+    fallback_sqlite: bool = True,
+    connect_retries: int = 4,
+    retry_delay: float = 0.5,
+) -> SQLiteUserDB | PocketBaseUserDB:
+    """Create PocketBaseUserDB when configured, with optional SQLite fallback."""
+    clean_url = pb_url.strip()
+    if clean_url:
+        try:
+            client = open_pocketbase_client(
+                clean_url,
+                pb_email,
+                pb_password,
+                connect_retries=connect_retries,
+                retry_delay=retry_delay,
+            )
+            return PocketBaseUserDB(clean_url, pb_email, pb_password, client=client)
+        except Exception as exc:
+            if not fallback_sqlite:
+                raise
+            print(
+                f"[UserDB] PocketBase unavailable ({exc}); falling back to SQLite ({db_path})",
+                flush=True,
+            )
+    return SQLiteUserDB(db_path)

@@ -12,10 +12,15 @@ import sqlite3
 import struct
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
+
+from pb_client import (
+    PocketBaseClient,
+    escape_pb_filter,
+    open_pocketbase_client,
+    sanitize_pb_url,
+)
 
 VECTOR_DIM = 256
 TEXT_PREVIEW_EXTS = {
@@ -98,18 +103,6 @@ def _extract_file_text(path: Path) -> str:
         return raw.decode("utf-8", errors="ignore").strip()
     except OSError:
         return ""
-
-
-def _sanitize_pb_url(raw_url: str) -> str:
-    parsed = urllib.parse.urlsplit(raw_url.strip().rstrip("/"))
-    netloc = parsed.hostname or ""
-    if parsed.port:
-        netloc = f"{netloc}:{parsed.port}"
-    return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
-
-
-def _escape_pb_filter(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
 class BaseVectorDB:
@@ -514,7 +507,7 @@ VectorDB = SQLiteVectorDB
 
 
 class PocketBaseVectorDB(BaseVectorDB):
-    """PocketBase HTTP API vector database backend using only Python stdlib."""
+    """PocketBase HTTP API vector database backend using shared PocketBaseClient."""
 
     def __init__(
         self,
@@ -524,117 +517,18 @@ class PocketBaseVectorDB(BaseVectorDB):
         *,
         collection: str = "documents",
         timeout: float = 10.0,
+        client: PocketBaseClient | None = None,
     ) -> None:
         self.backend = "pocketbase"
-        clean = url.strip().rstrip("/")
-        if not clean:
-            raise ValueError("PocketBase URL is required")
-        self.safe_url = _sanitize_pb_url(clean)
-        self.base_url = self.safe_url
-        self.admin_email = admin_email.strip()
-        self.admin_password = admin_password
         self.collection = collection.strip() or "documents"
-        self.timeout = timeout
-        self._auth_lock = threading.RLock()
-        self._token = ""
-
-        self._authenticate()
+        self.client = client or PocketBaseClient(url, admin_email, admin_password, timeout=timeout)
+        self.safe_url = self.client.safe_url
         self._ensure_collection()
 
     def close(self) -> None:
         return None
 
-    def _http_json(
-        self,
-        method: str,
-        path: str,
-        payload: dict | None = None,
-        *,
-        headers: dict[str, str] | None = None,
-    ) -> tuple[int, dict]:
-        url = f"{self.base_url}{path}"
-        data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        req_headers = {
-            "Accept": "application/json",
-            "User-Agent": "PocketNode-VectorDB",
-        }
-        if data is not None:
-            req_headers["Content-Type"] = "application/json"
-        if headers:
-            req_headers.update(headers)
-        req = urllib.request.Request(url, data=data, method=method, headers=req_headers)
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read().decode("utf-8")
-                return resp.status, (json.loads(raw) if raw else {})
-        except urllib.error.HTTPError as exc:
-            raw = ""
-            try:
-                raw = exc.read().decode("utf-8", "replace")
-            except Exception:
-                pass
-            try:
-                parsed = json.loads(raw) if raw else {}
-            except Exception:
-                parsed = {"message": raw or f"HTTP {exc.code}"}
-            return exc.code, parsed
-
-    def _authenticate(self) -> None:
-        if not self.admin_email or not self.admin_password:
-            raise RuntimeError("POCKETBASE_ADMIN_EMAIL and POCKETBASE_ADMIN_PASSWORD are required")
-        with self._auth_lock:
-            payload = {"identity": self.admin_email, "password": self.admin_password}
-            status, data = self._http_json(
-                "POST",
-                "/api/collections/_superusers/auth-with-password",
-                payload,
-            )
-            if status == 404:
-                status, data = self._http_json("POST", "/api/admins/auth-with-password", payload)
-            if status not in {200, 201} or not data.get("token"):
-                msg = data.get("message") or f"HTTP {status}"
-                raise RuntimeError(f"PocketBase authentication failed: {msg}")
-            self._token = str(data["token"])
-
-    def _request(self, method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
-        with self._auth_lock:
-            token = self._token
-        status, data = self._http_json(
-            method,
-            path,
-            payload,
-            headers={"Authorization": f"Bearer {token}"} if token else None,
-        )
-        if status in {401, 403}:
-            self._authenticate()
-            with self._auth_lock:
-                token = self._token
-            status, data = self._http_json(
-                method,
-                path,
-                payload,
-                headers={"Authorization": f"Bearer {token}"} if token else None,
-            )
-        return status, data
-
     def _ensure_collection(self) -> None:
-        encoded_col = urllib.parse.quote(self.collection, safe="")
-        status, existing_col = self._request("GET", f"/api/collections/{encoded_col}")
-        if status == 200:
-            # Ensure existing content text field allows >5000 chars for indexed text files
-            field_list = existing_col.get("fields") or existing_col.get("schema") or []
-            needs_patch = False
-            for f in field_list:
-                if isinstance(f, dict) and f.get("name") == "content" and int(f.get("max") or 0) < 100000:
-                    f["max"] = 100000
-                    needs_patch = True
-            if needs_patch:
-                key = "fields" if "fields" in existing_col else "schema"
-                self._request("PATCH", f"/api/collections/{encoded_col}", {key: field_list})
-            return
-        if status != 404:
-            raise RuntimeError(f"PocketBase collection check failed (HTTP {status})")
-
         fields = [
             {"name": "doc_id", "type": "text", "required": True},
             {"name": "kind", "type": "text", "required": True},
@@ -645,64 +539,15 @@ class PocketBaseVectorDB(BaseVectorDB):
             {"name": "dim", "type": "number", "required": True},
             {"name": "updated_at", "type": "number", "required": True},
         ]
-        # Locked rules (None = superuser only)
-        v23_payload = {
-            "name": self.collection,
-            "type": "base",
-            "listRule": None,
-            "viewRule": None,
-            "createRule": None,
-            "updateRule": None,
-            "deleteRule": None,
-            "fields": fields,
-            "indexes": [
-                f"CREATE UNIQUE INDEX idx_{self.collection}_doc_id ON {self.collection} (doc_id)",
-                f"CREATE INDEX idx_{self.collection}_kind ON {self.collection} (kind)",
-            ],
-        }
-        status, data = self._request("POST", "/api/collections", v23_payload)
-        if status in {200, 201}:
-            return
-
-        # Fallback for PocketBase <= 0.22 ("schema" instead of "fields")
-        legacy_payload = {
-            "name": self.collection,
-            "type": "base",
-            "listRule": None,
-            "viewRule": None,
-            "createRule": None,
-            "updateRule": None,
-            "deleteRule": None,
-            "schema": fields,
-            "indexes": v23_payload["indexes"],
-        }
-        status2, data2 = self._request("POST", "/api/collections", legacy_payload)
-        if status2 not in {200, 201}:
-            msg = data2.get("message") or data.get("message") or f"HTTP {status2}"
-            raise RuntimeError(f"Could not create PocketBase collection '{self.collection}': {msg}")
-
-    def _records_path(self, params: dict[str, str | int] | None = None) -> str:
-        encoded_col = urllib.parse.quote(self.collection, safe="")
-        base = f"/api/collections/{encoded_col}/records"
-        if not params:
-            return base
-        return f"{base}?{urllib.parse.urlencode(params)}"
+        indexes = [
+            f"CREATE UNIQUE INDEX idx_{self.collection}_doc_id ON {self.collection} (doc_id)",
+            f"CREATE INDEX idx_{self.collection}_kind ON {self.collection} (kind)",
+        ]
+        self.client.ensure_collection(self.collection, fields, indexes=indexes)
 
     def _find_by_doc_id(self, doc_id: str, fields: str = "id,doc_id,metadata") -> dict | None:
-        safe_id = _escape_pb_filter(doc_id)
-        path = self._records_path(
-            {
-                "filter": f"(doc_id='{safe_id}')",
-                "perPage": 1,
-                "skipTotal": 1,
-                "fields": fields,
-            }
-        )
-        status, data = self._request("GET", path)
-        if status != 200:
-            raise RuntimeError(data.get("message") or f"PocketBase query failed (HTTP {status})")
-        items = data.get("items") or []
-        return items[0] if items else None
+        safe_id = escape_pb_filter(doc_id)
+        return self.client.find_first(self.collection, f"(doc_id='{safe_id}')", fields=fields)
 
     def _iter_records(
         self,
@@ -715,31 +560,16 @@ class PocketBaseVectorDB(BaseVectorDB):
     ) -> list[dict]:
         filters: list[str] = []
         if kind and kind != "all":
-            filters.append(f"(kind='{_escape_pb_filter(kind)}')")
+            filters.append(f"(kind='{escape_pb_filter(kind)}')")
         if extra_filter:
             filters.append(extra_filter)
-        combined_filter = " && ".join(filters)
-
-        collected: list[dict] = []
-        page = 1
-        while True:
-            params: dict[str, str | int] = {"page": page, "perPage": per_page}
-            if combined_filter:
-                params["filter"] = combined_filter
-            if fields:
-                params["fields"] = fields
-            if sort:
-                params["sort"] = sort
-            status, data = self._request("GET", self._records_path(params))
-            if status != 200:
-                raise RuntimeError(data.get("message") or f"PocketBase list failed (HTTP {status})")
-            items = data.get("items") or []
-            collected.extend(items)
-            total_pages = int(data.get("totalPages") or 1)
-            if page >= total_pages or not items:
-                break
-            page += 1
-        return collected
+        return self.client.iter_records(
+            self.collection,
+            filter_expr=" && ".join(filters),
+            fields=fields,
+            sort=sort,
+            per_page=per_page,
+        )
 
     def upsert(
         self,
@@ -770,12 +600,10 @@ class PocketBaseVectorDB(BaseVectorDB):
             "updated_at": now,
         }
         existing = self._find_by_doc_id(clean_id, fields="id")
-        encoded_col = urllib.parse.quote(self.collection, safe="")
         if existing and existing.get("id"):
-            pb_id = urllib.parse.quote(str(existing["id"]), safe="")
-            status, data = self._request("PATCH", f"/api/collections/{encoded_col}/records/{pb_id}", record_payload)
+            status, data = self.client.update_record(self.collection, str(existing["id"]), record_payload)
         else:
-            status, data = self._request("POST", f"/api/collections/{encoded_col}/records", record_payload)
+            status, data = self.client.create_record(self.collection, record_payload)
         if status not in {200, 201}:
             raise RuntimeError(data.get("message") or f"PocketBase upsert failed (HTTP {status})")
 
@@ -793,25 +621,19 @@ class PocketBaseVectorDB(BaseVectorDB):
         existing = self._find_by_doc_id(doc_id, fields="id")
         if not existing or not existing.get("id"):
             return False
-        encoded_col = urllib.parse.quote(self.collection, safe="")
-        pb_id = urllib.parse.quote(str(existing["id"]), safe="")
-        status, _ = self._request("DELETE", f"/api/collections/{encoded_col}/records/{pb_id}")
-        return status in {200, 204}
+        return self.client.delete_record(self.collection, str(existing["id"]))
 
     def delete_prefix(self, id_prefix: str) -> int:
-        safe_prefix = _escape_pb_filter(id_prefix)
+        safe_prefix = escape_pb_filter(id_prefix)
         items = self._iter_records(
             extra_filter=f"(doc_id~'{safe_prefix}')",
             fields="id,doc_id",
         )
-        encoded_col = urllib.parse.quote(self.collection, safe="")
         removed = 0
         for rec in items:
             if not str(rec.get("doc_id", "")).startswith(id_prefix):
                 continue
-            pb_id = urllib.parse.quote(str(rec["id"]), safe="")
-            status, _ = self._request("DELETE", f"/api/collections/{encoded_col}/records/{pb_id}")
-            if status in {200, 204}:
+            if self.client.delete_record(self.collection, str(rec["id"])):
                 removed += 1
         return removed
 
@@ -824,8 +646,8 @@ class PocketBaseVectorDB(BaseVectorDB):
             "fields": "id,doc_id,kind,title,content,metadata,dim,updated_at",
         }
         if kind and kind != "all":
-            params["filter"] = f"(kind='{_escape_pb_filter(kind)}')"
-        status, data = self._request("GET", self._records_path(params))
+            params["filter"] = f"(kind='{escape_pb_filter(kind)}')"
+        status, data = self.client.request("GET", self.client.records_path(self.collection, params))
         if status != 200:
             raise RuntimeError(data.get("message") or f"PocketBase list failed (HTTP {status})")
         return [self._pb_to_dict(item) for item in (data.get("items") or [])]
@@ -884,10 +706,9 @@ class PocketBaseVectorDB(BaseVectorDB):
         for row in rows:
             k = str(row.get("kind") or "note")
             by_kind[k] = by_kind.get(k, 0) + 1
-        total = len(rows)
         return {
             "backend": self.backend,
-            "total": total,
+            "total": len(rows),
             "by_kind": by_kind,
             "files": by_kind.get("file", 0),
             "notes": sum(cnt for k, cnt in by_kind.items() if k != "file"),
@@ -942,25 +763,26 @@ def create_vector_db(
     """Create PocketBaseVectorDB when configured, with optional SQLite fallback."""
     clean_url = pb_url.strip()
     if clean_url:
-        last_exc: Exception | None = None
-        attempts = max(1, int(connect_retries))
-        for attempt in range(attempts):
-            try:
-                return PocketBaseVectorDB(
-                    clean_url,
-                    pb_email,
-                    pb_password,
-                    collection=pb_collection,
-                )
-            except Exception as exc:
-                last_exc = exc
-                if attempt + 1 < attempts:
-                    time.sleep(retry_delay)
-        if not fallback_sqlite:
-            assert last_exc is not None
-            raise last_exc
-        print(
-            f"[VectorDB] PocketBase unavailable ({last_exc}); falling back to SQLite ({db_path})",
-            flush=True,
-        )
+        try:
+            client = open_pocketbase_client(
+                clean_url,
+                pb_email,
+                pb_password,
+                connect_retries=connect_retries,
+                retry_delay=retry_delay,
+            )
+            return PocketBaseVectorDB(
+                clean_url,
+                pb_email,
+                pb_password,
+                collection=pb_collection,
+                client=client,
+            )
+        except Exception as exc:
+            if not fallback_sqlite:
+                raise
+            print(
+                f"[VectorDB] PocketBase unavailable ({exc}); falling back to SQLite ({db_path})",
+                flush=True,
+            )
     return SQLiteVectorDB(db_path)
