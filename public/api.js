@@ -7,6 +7,7 @@
   let lastDiscoveryAt = 0;
   let lastConfigFetchAt = 0;
   let hasExplicitQueryBackend = false;
+  let preferSameOrigin = false;
   let inflightDiscovery = null;
 
   function normalizeBackendUrl(raw) {
@@ -88,6 +89,7 @@
   function getBackendUrl() {
     const manual = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
     if (manual) return manual;
+    if (preferSameOrigin) return "";
     const discovered = normalizeBackendUrl(localStorage.getItem(DISCOVERY_KEY) || "");
     if (discovered) return discovered;
     return getConfiguredDefault();
@@ -98,11 +100,13 @@
     if (!normalized) {
       throw new Error("Enter a valid http:// or https:// server address");
     }
+    preferSameOrigin = false;
     localStorage.setItem(BACKEND_KEY, normalized);
     return normalized;
   }
 
   function clearBackendUrl() {
+    preferSameOrigin = false;
     localStorage.removeItem(BACKEND_KEY);
     localStorage.removeItem(DISCOVERY_KEY);
   }
@@ -142,6 +146,7 @@
       throw new Error("Enter a valid server address or code");
     }
 
+    preferSameOrigin = false;
     if (gistId) {
       localStorage.setItem(GIST_ID_KEY, gistId);
     }
@@ -228,6 +233,14 @@
   }
 
   async function ensureBackendReady(forceRefresh = false) {
+    const manual = normalizeBackendUrl(localStorage.getItem(BACKEND_KEY) || "");
+    if (!hasExplicitQueryBackend && !manual && (await probeSameOriginBackend(1200))) {
+      preferSameOrigin = true;
+      localStorage.removeItem(DISCOVERY_KEY);
+      return "";
+    }
+    preferSameOrigin = false;
+
     if (forceRefresh || !lastConfigFetchAt || !getBackendUrl() || Date.now() - lastConfigFetchAt > 15000) {
       await refreshConfigScript();
       const freshDefault = getConfiguredDefault();

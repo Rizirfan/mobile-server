@@ -1256,6 +1256,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
             self.path = "/admin-login.html"
 
+        if route in {"/admin-guide", "/admin-guide/"}:
+            self.path = "/admin-guide.html"
+
         if route in {"/admin", "/admin/", "/admin-root", "/admin-root/"}:
             auth_user = self._authenticated_user()
             if not auth_user:

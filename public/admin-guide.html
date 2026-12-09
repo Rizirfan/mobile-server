@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="PocketNode" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <title>Offline Admin Control Guide — PocketNode</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      background: var(--bg, #101318);
+      color: var(--text, #ffffff);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+    }
+    .guide-wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 20px 16px 56px;
+      display: grid;
+      gap: 18px;
+    }
+    .guide-hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 20px 22px;
+    }
+    .guide-hero h1 {
+      margin: 0 0 6px;
+      font-size: 1.45rem;
+    }
+    .guide-hero p {
+      margin: 0;
+      color: var(--muted, #b5bdca);
+      font-size: 0.95rem;
+    }
+    .guide-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .guide-toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 14px 18px;
+    }
+    .guide-toc a {
+      text-decoration: none;
+      font-size: 0.85rem;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--surface-strong, #202735);
+      color: var(--accent-text, #91bbff);
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+    }
+    .guide-section {
+      padding: 20px 22px;
+      display: grid;
+      gap: 12px;
+    }
+    .guide-section h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      color: #ffffff;
+    }
+    .guide-section h3 {
+      margin: 6px 0 0;
+      font-size: 0.98rem;
+      color: var(--accent-text, #91bbff);
+    }
+    .guide-section p,
+    .guide-section li {
+      margin: 0;
+      color: var(--muted, #b5bdca);
+      line-height: 1.55;
+      font-size: 0.93rem;
+    }
+    .guide-section ul,
+    .guide-section ol {
+      margin: 0;
+      padding-left: 20px;
+      display: grid;
+      gap: 6px;
+    }
+    .guide-pre {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #0b0e13;
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+      color: #dce5f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .guide-table-wrap {
+      overflow-x: auto;
+    }
+    .guide-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    .guide-table th,
+    .guide-table td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+      vertical-align: top;
+      color: var(--muted, #b5bdca);
+    }
+    .guide-table th {
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .guide-callout {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--accent-soft, rgba(67, 137, 245, 0.12));
+      border: 1px solid var(--accent-border, rgba(67, 137, 245, 0.3));
+      color: #dce5f0;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+    .guide-section code,
+    .guide-callout code {
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85em;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <div class="topbar-wrap">
+    <header class="topbar">
+      <a href="/" class="brand-link">
+        <span class="brand-logo" aria-hidden="true">
+          <img src="/icons/icon.svg" alt="" width="36" height="36" />
+        </span>
+        <span class="brand-name">PocketNode</span>
+      </a>
+      <div class="topbar-actions">
+        <span class="badge" id="guide-status-badge">
+          <span class="dot" id="guide-status-dot"></span>
+          <span id="guide-status-text">Offline Ready</span>
+        </span>
+        <a class="btn secondary small" href="/admin.html">Admin Console</a>
+        <a class="btn primary small" href="/admin-login.html">Admin Sign In</a>
+      </div>
+    </header>
+  </div>
+
+  <main class="guide-wrap">
+    <section class="card guide-hero">
+      <div>
+        <h1>Offline Admin Control Guide</h1>
+        <p>Works completely without internet over localhost, Wi-Fi LAN, or Phone Hotspot (cached for offline PWA use).</p>
+      </div>
+      <div class="guide-nav">
+        <a class="btn secondary small" href="/">Home</a>
+        <a class="btn secondary small" href="/vault.html">User Vault</a>
+        <a class="btn secondary small" href="/admin-root.html">Root Files</a>
+      </div>
+    </section>
+
+    <nav class="card guide-toc" aria-label="Guide sections">
+      <a href="#offline-access">1. No-Internet Access</a>
+      <a href="#termux-commands">2. Termux &amp; tmux Control</a>
+      <a href="#admin-console">3. Admin Console &amp; Root Manager</a>
+      <a href="#public-discovery">4. Fixed Public URL (Gist)</a>
+      <a href="#env-reference">5. .env Settings</a>
+      <a href="#troubleshooting">6. Troubleshooting</a>
+    </nav>
+
+    <section class="card guide-section" id="offline-access">
+      <h2>1. Control &amp; Stream Without Any Internet</h2>
+      <p>PocketNode has zero external CDNs or fonts. Every HTML/CSS/JS file runs directly from your phone on port <code>8080</code> and is cached by <code>/sw.js</code>.</p>
+      <ul>
+        <li><strong>On the same phone:</strong> Open <code>http://127.0.0.1:8080</code> (Admin: <code>http://127.0.0.1:8080/admin</code>, Guide: <code>http://127.0.0.1:8080/admin-guide</code>).</li>
+        <li><strong>On another phone, laptop, or TV (Wi-Fi or Hotspot, 0 internet data):</strong>
+          <ol>
+            <li>Turn on your phone's <strong>Mobile Hotspot</strong> (or connect both devices to the same Wi-Fi router).</li>
+            <li>Find your phone's local IP in Termux:</li>
+          </ol>
+        </li>
+      </ul>
+      <pre class="guide-pre">ip -4 addr show wlan0 | grep inet
+# or
+ifconfig | grep "inet "</pre>
+      <ul>
+        <li>Open <code>http://&lt;phone-ip&gt;:8080</code> (example: <code>http://192.168.43.1:8080</code> or <code>http://192.168.1.50:8080</code>) in any browser.</li>
+        <li><strong>Pure offline mode (optional):</strong> If you never want tunnel or git network calls, set <code>TUNNEL_MODE=off</code> and <code>AUTO_UPDATE=0</code> in <code>.env</code>. Even with <code>auto</code> left on, <code>server.py</code> still stays online locally with zero internet.</li>
+      </ul>
+      <div class="guide-callout">
+        <strong>Automatic local priority:</strong> When opened via <code>http://127.0.0.1:8080</code> or <code>http://&lt;phone-ip&gt;:8080</code>, PocketNode automatically detects the local server and stays in <strong>Same-origin</strong> mode without waiting for GitHub Gist or Cloudflare.
+      </div>
+    </section>
+
+    <section class="card guide-section" id="termux-commands">
+      <h2>2. Termux &amp; tmux Commands (Start, Stop, Logs, Update)</h2>
+      <p>Always run PocketNode inside <code>tmux</code> so Android keeps the session alive when you switch apps.</p>
+      <pre class="guide-pre"># Start server in a persistent tmux session
+cd ~/mobile-server
+tmux new -s server
+./start.sh
+
+# Detach without stopping (press Ctrl+B, release, then press D)
+# Re-open live console logs anytime:
+tmux attach -t server
+
+# Stop the server cleanly inside tmux:
+Ctrl+C
+
+# Pull latest code from GitHub manually:
+cd ~/mobile-server
+git pull --ff-only origin main
+
+# Check your .env without nano line-wrapping:
+cat ~/mobile-server/.env</pre>
+      <ul>
+        <li><strong>What <code>./start.sh</code> does:</strong> Enables <code>termux-wake-lock</code>, stops any stale <code>server.py</code>/<code>supervisor.py</code> processes, and starts <code>supervisor.py</code>.</li>
+        <li><strong>Auto-Update:</strong> When <code>AUTO_UPDATE=1</code>, <code>supervisor.py</code> checks <code>origin/main</code> every <code>20</code> seconds and restarts automatically when new commits are pushed.</li>
+      </ul>
+    </section>
+
+    <section class="card guide-section" id="admin-console">
+      <h2>3. Web Admin Console &amp; Root Manager</h2>
+      <div class="guide-table-wrap">
+        <table class="guide-table">
+          <thead>
+            <tr>
+              <th>Page</th>
+              <th>URL Path</th>
+              <th>What You Control</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Admin Sign In</strong></td>
+              <td><code>/admin-login</code></td>
+              <td>Sign in using <code>MEDIA_USER</code> and <code>MEDIA_PASS</code> from <code>.env</code> (or any user promoted to <code>admin</code>).</td>
+            </tr>
+            <tr>
+              <td><strong>Admin Console</strong></td>
+              <td><code>/admin</code></td>
+              <td>Live status (5s refresh), uptime, disk usage ring, <strong>Desk Panel</strong> mode (press <code>D</code>), user accounts, and <strong>Mobile Server Address</strong> publishing.</td>
+            </tr>
+            <tr>
+              <td><strong>Root Manager</strong></td>
+              <td><code>/admin-root</code></td>
+              <td>Full file CRUD across <strong>Mobile Root</strong> (<code>/storage/emulated/0</code> on Android) and <strong>Media Root</strong> (<code>MEDIA_DIR</code>): upload, create folders/files, edit text/configs, rename, download, delete.</td>
+            </tr>
+            <tr>
+              <td><strong>User Vault</strong></td>
+              <td><code>/vault</code></td>
+              <td>Browse folders, stream videos (HTTP 206 byte-range seeking + FFmpeg transcoding via <code>/stream/</code>), view photo gallery, and upload files.</td>
+            </tr>
+            <tr>
+              <td><strong>Status JSON</strong></td>
+              <td><code>/api/status</code></td>
+              <td>Quick machine-readable health check (online state, version, registration flag).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Managing User Accounts</h3>
+      <ul>
+        <li>Open <strong>Admin Console → Accounts</strong> to search users, promote/demote roles (<code>Make Admin</code> / <code>Make User</code>), or delete accounts.</li>
+        <li>To disable public self-registration, set <code>ALLOW_REGISTRATION=0</code> in <code>.env</code> and restart <code>./start.sh</code>.</li>
+      </ul>
+    </section>
+
+    <section class="card guide-section" id="public-discovery">
+      <h2>4. Fixed Public URL via GitHub Gist (When Online)</h2>
+      <p>Cloudflare Quick Tunnels (<code>*.trycloudflare.com</code>) generate a new URL on every restart. PocketNode solves this so public users only ever open one fixed Render URL:</p>
+      <ol>
+        <li><code>public/config.js</code> holds your public <code>DISCOVERY_GIST_ID</code>.</li>
+        <li>On the phone, <code>.env</code> holds <code>DISCOVERY_GIST_ID</code> and <code>GITHUB_GIST_TOKEN</code> (classic GitHub token with <code>gist</code> scope).</li>
+        <li>Whenever <code>cloudflared</code> prints a new URL, <code>supervisor.py</code> automatically updates <code>pocketnode.json</code> inside that Gist.</li>
+        <li>Users visiting your Render URL automatically read the updated backend URL from the Gist in the background.</li>
+      </ol>
+      <div class="guide-callout">
+        <strong>Security rule:</strong> Never commit <code>.env</code> or put <code>GITHUB_GIST_TOKEN</code>, <code>MEDIA_PASS</code>, or <code>SESSION_SECRET</code> into <code>public/config.js</code> or Render. Only <code>DISCOVERY_GIST_ID</code> is public.
+      </div>
+    </section>
+
+    <section class="card guide-section" id="env-reference">
+      <h2>5. Phone <code>.env</code> Reference</h2>
+      <div class="guide-table-wrap">
+        <table class="guide-table">
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Example / Default</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>HOST</code> / <code>PORT</code></td><td><code>0.0.0.0</code> / <code>8080</code></td><td>Bind address and port for <code>server.py</code>.</td></tr>
+            <tr><td><code>MEDIA_USER</code> / <code>MEDIA_PASS</code></td><td><code>admin</code> / strong password</td><td>Primary admin login credentials (never overwritten by git).</td></tr>
+            <tr><td><code>ALLOW_REGISTRATION</code></td><td><code>1</code> or <code>0</code></td><td><code>1</code> allows new user sign-ups; <code>0</code> locks registration.</td></tr>
+            <tr><td><code>MEDIA_DIR</code></td><td><code>/data/data/com.termux/files/home/storage/shared/PocketNode</code></td><td>Folder where User Vault files are stored.</td></tr>
+            <tr><td><code>ADMIN_ROOT_DIR</code></td><td>blank (defaults to <code>/storage/emulated/0</code>)</td><td>Base directory for Mobile Root in <code>/admin-root</code>.</td></tr>
+            <tr><td><code>MAX_UPLOAD_MB</code></td><td><code>2048</code></td><td>Max upload size per file in MB.</td></tr>
+            <tr><td><code>TUNNEL_MODE</code></td><td><code>auto</code>, <code>cloudflared</code>, <code>localhost.run</code>, <code>off</code></td><td>Public tunnel mode. Use <code>off</code> for LAN/hotspot-only use.</td></tr>
+            <tr><td><code>CLOUDFLARED_TUNNEL_TOKEN</code></td><td>blank</td><td>Optional Cloudflare Named Tunnel token for a custom owned domain.</td></tr>
+            <tr><td><code>DISCOVERY_GIST_ID</code></td><td>32-char hex ID</td><td>Public GitHub Gist ID read by Render users.</td></tr>
+            <tr><td><code>GITHUB_GIST_TOKEN</code></td><td><code>ghp_...</code></td><td>GitHub classic token (<code>gist</code> scope) used by the phone to update the Gist.</td></tr>
+            <tr><td><code>AUTO_PUSH_CONFIG</code></td><td><code>0</code></td><td>Keep <code>0</code> when using Gist discovery so git stays clean.</td></tr>
+            <tr><td><code>AUTO_UPDATE</code></td><td><code>1</code> or <code>0</code></td><td>Auto-pull <code>origin/main</code> every <code>AUTO_UPDATE_INTERVAL</code> seconds.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card guide-section" id="troubleshooting">
+      <h2>6. Quick Troubleshooting</h2>
+      <ul>
+        <li><strong>Offline / LAN page says Offline:</strong> Make sure you opened <code>http://&lt;phone-ip&gt;:8080</code> (not <code>https://</code>) and that <code>./start.sh</code> is running in Termux.</li>
+        <li><strong><code>git pull</code> fails on phone:</strong> If <code>public/config.js</code> has local edits, run <code>git checkout -- public/config.js &amp;&amp; git pull --ff-only origin main</code>.</li>
+        <li><strong><code>AUTO_PUSH_CONFIG</code> or <code>GITHUB_REPO</code> acting weird:</strong> Run <code>cat ~/mobile-server/.env</code> and verify no two <code>KEY=VALUE</code> settings were merged onto one line by <code>nano</code>.</li>
+        <li><strong>Gist not updating:</strong> Check Termux logs for <code>[Discovery] Published active URL to Gist</code>; confirm the Gist is <strong>Public</strong>, the filename is <code>pocketnode.json</code>, and <code>GITHUB_GIST_TOKEN</code> has <code>gist</code> scope.</li>
+        <li><strong>Video has no audio/codec issue in browser:</strong> Install FFmpeg in Termux (<code>pkg install -y ffmpeg</code>) so <code>/stream/</code> transcoding works.</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="/config.js"></script>
+  <script src="/api.js"></script>
+  <script>
+    (async function () {
+      const badge = document.getElementById("guide-status-badge");
+      const text = document.getElementById("guide-status-text");
+      if (!badge || !text || !window.PocketAPI) return;
+      try {
+        const sameOrigin = await PocketAPI.probeSameOriginBackend(1200);
+        if (sameOrigin) {
+          badge.classList.add("online");
+          text.textContent = "Local Server Online";
+          return;
+        }
+        await PocketAPI.ensureBackendReady(false);
+        const probe = await PocketAPI.probeBackend("", 2500);
+        if (probe.ok) {
+          badge.classList.add("online");
+          text.textContent = "Remote Server Online";
+        } else {
+          text.textContent = "Offline Docs Ready";
+        }
+      } catch {
+        text.textContent = "Offline Docs Ready";
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -63,3 +63,6 @@ services:
       - type: rewrite
         source: /admin-login
         destination: /admin-login.html
+      - type: rewrite
+        source: /admin-guide
+        destination: /admin-guide.html

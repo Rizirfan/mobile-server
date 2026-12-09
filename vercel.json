@@ -7,7 +7,8 @@
     { "source": "/vault", "destination": "/vault.html" },
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/admin-root", "destination": "/admin-root.html" },
-    { "source": "/admin-login", "destination": "/admin-login.html" }
+    { "source": "/admin-login", "destination": "/admin-login.html" },
+    { "source": "/admin-guide", "destination": "/admin-guide.html" }
   ],
   "headers": [
     {
@@ -79,6 +80,12 @@
     },
     {
       "source": "/admin-login.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/admin-guide.html",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
       ]
