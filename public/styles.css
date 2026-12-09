@@ -1775,50 +1775,44 @@ code {
 }
 
 /* ============================================================
-   Loading state animations
+   Skeleton loading animations
    ============================================================ */
 
-@keyframes pnLoaderRotate {
-  to { transform: rotate(360deg); }
+@keyframes skeleton-shift {
+  0% { background-position: -200px 50%; }
+  100% { background-position: 400px 50%; }
 }
 
-.pn-loader {
-  width: 28px;
-  height: 28px;
-  border: 3px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: pnLoaderRotate 0.8s linear infinite;
-  display: inline-block;
+.skeleton {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--bg-elevated),
+    var(--bg-elevated) 1px,
+    var(--bg) 1px,
+    var(--bg) 2px
+  );
+  background-size: 400px 100%;
+  animation: skeleton-shift 1.3s ease-in-out infinite;
 }
 
-.pn-loading-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(16, 19, 24, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.3s ease, visibility 0.3s ease;
+.skeleton-text {
+  background: linear-gradient(var(--bg) 0%, var(--bg-elevated) 50%, var(--bg) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shift 1.3s ease-in-out infinite;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
 }
 
-/* Avoid [hidden] conflict - use .pn-loading-hidden instead */
-.pn-loading-hidden {
-  display: none !important;
+/* Card placeholder during loading */
+.placeholder-card {
+  background: var(--surface);
 }
 
-.pn-loading-overlay.visible {
-  opacity: 1;
-  visibility: visible;
-}
-
-.pn-loading-overlay .pn-loader {
-  margin: auto;
+/* Blur effect for loading state */
+.loading-blur {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 /* ============================================================

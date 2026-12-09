@@ -783,44 +783,40 @@ document.addEventListener("keydown", (e) => {
 els.sortSelect.value = state.sort;
 applyViewMode();
 
-// --- loading animation feature for user pages during server connection ---
-const loadingOverlay = document.createElement("div");
-loadingOverlay.className = "pn-loading-overlay pn-loading-hidden";
-loadingOverlay.innerHTML = '<div class="pn-loader"></div>';
-document.body.appendChild(loadingOverlay);
-
-// Show loading overlay during directory load
+// Show skeleton loading state during directory load
 const originalLoadDirectory = loadDirectory;
 loadDirectory = async function () {
-  loadingOverlay.classList.remove('pn-loading-hidden');
-  loadingOverlay.classList.add('visible');
+  // Add skeleton classes to media grid items during loading
+  if (els.mediaGrid) {
+    els.mediaGrid.classList.add('skeleton');
+    // Add placeholder to empty state
+    if (els.emptyState) els.emptyState.classList.add('placeholder-card');
+  }
   try {
     return await originalLoadDirectory();
   } finally {
-    loadingOverlay.classList.remove('visible');
-    loadingOverlay.classList.add('pn-loading-hidden');
+    // Remove skeleton classes after loading completes
+    if (els.mediaGrid) els.mediaGrid.classList.remove('skeleton');
+    if (els.emptyState) els.emptyState.classList.remove('placeholder-card');
   }
 };
 
-// Restore after fetch completes
+// Add skeleton CSS to media cards during API fetch
 const originalFetch = window.PocketAPI.apiFetch;
 window.PocketAPI.apiFetch = function (path, opts) {
-  loadingOverlay.classList.remove('pn-loading-hidden');
-  loadingOverlay.classList.add('visible');
+  // Add skeleton class to media grid during fetch
+  if (els.mediaGrid) els.mediaGrid.classList.add('skeleton');
   return originalFetch.call(this, path, opts).finally(() => {
-    loadingOverlay.classList.remove('visible');
-    loadingOverlay.classList.add('pn-loading-hidden');
+    if (els.mediaGrid) els.mediaGrid.classList.remove('skeleton');
   });
 };
 
 // Restore ensureBackendReady behavior to hide loading after status checks
 const originalEnsure = PocketAPI.ensureBackendReady;
 PocketAPI.ensureBackendReady = function (force) {
-  loadingOverlay.classList.remove('pn-loading-hidden');
-  loadingOverlay.classList.add('visible');
+  if (els.mediaGrid) els.mediaGrid.classList.add('skeleton');
   return originalEnsure.call(this, force).finally(() => {
-    loadingOverlay.classList.remove('visible');
-    loadingOverlay.classList.add('pn-loading-hidden');
+    if (els.mediaGrid) els.mediaGrid.classList.remove('skeleton');
   });
 };
 // -----------------------------------------------------------
