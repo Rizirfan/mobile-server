@@ -48,7 +48,7 @@
       </div>
 
       <div class="portal-grid">
-        <a class="portal-card portal-user" href="/vault.html">
+        <button class="btn portal-card portal-user" type="button" aria-label="Open User Vault">
           <div class="portal-icon user" aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
               <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
@@ -60,12 +60,12 @@
             <span>Movies, photos, audio &amp; files</span>
           </div>
           <span class="portal-arrow" aria-hidden="true">Open →</span>
-        </a>
+        </button>
 
-        <a class="portal-card portal-admin" href="/admin-login.html">
+        <button class="btn portal-card portal-admin" type="button" aria-label="Open Admin Console">
           <div class="portal-icon admin" aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
-              <path d="M24 6l14 6v10c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+              <path d="M24 6l14 6v10 c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
               <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
             </svg>
           </div>
@@ -74,7 +74,7 @@
             <span>Server, accounts &amp; root files</span>
           </div>
           <span class="portal-arrow" aria-hidden="true">Sign in →</span>
-        </a>
+        </button>
       </div>
 
       <p class="home-status-note" id="home-status-note" aria-live="polite">Checking connection…</p>
@@ -250,6 +250,25 @@
 
     refreshStatus();
     initConnectPanel();
+
+    // Portal button click handlers
+    document.querySelectorAll('.portal-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const portal = btn.classList.contains('portal-user') ? '/vault.html' : '/admin-login.html';
+
+        // Show loading state
+        btn.querySelector('.portal-copy strong').textContent = 'Connecting…';
+        btn.querySelector('.portal-arrow').textContent = '→';
+        btn.disabled = true;
+        btn.style.opacity = '0.7';
+        btn.style.cursor = 'wait';
+
+        // Navigate after a brief delay so the loading state is visible
+        setTimeout(() => {
+          window.location.href = portal;
+        }, 800);
+      });
+    });
   </script>
 </body>
 </html>
