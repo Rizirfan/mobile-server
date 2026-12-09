@@ -7,13 +7,14 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from discovery import publish_discovery_url
 
@@ -531,6 +532,83 @@ def stream_tunnel_output(
             print(f"[Tunnel:{provider}] {line.rstrip()}", flush=True)
 
 
+def resolve_pocketbase_spec() -> tuple[str, list[str], Path, int] | None:
+    """Return (pb_bin, serve_cmd, data_dir, port) if local PocketBase should be managed."""
+    pb_url = os.environ.get("POCKETBASE_URL", "").strip()
+    parsed = urlparse(pb_url) if pb_url else None
+    pb_host = (parsed.hostname or "").lower() if parsed else ""
+    is_local_url = pb_host in {"", "127.0.0.1", "localhost", "::1"}
+    if not is_local_url:
+        return None
+
+    auto_flag = os.environ.get("POCKETBASE_AUTO_START", "").strip().lower()
+    if auto_flag in {"0", "false", "no", "off"}:
+        return None
+
+    candidates: list[Path] = []
+    explicit_bin = os.environ.get("POCKETBASE_BIN", "").strip()
+    if explicit_bin:
+        candidates.append(Path(explicit_bin).expanduser())
+    candidates.extend(
+        [
+            BASE_DIR / "pocketbase",
+            BASE_DIR / "pocketbase.exe",
+            BASE_DIR / "bin" / "pocketbase",
+            BASE_DIR / "bin" / "pocketbase.exe",
+        ]
+    )
+    pb_bin = ""
+    for cand in candidates:
+        if cand.is_file():
+            pb_bin = str(cand.resolve())
+            break
+    if not pb_bin:
+        pb_bin = shutil.which("pocketbase") or ""
+    if not pb_bin:
+        return None
+    if not pb_url and auto_flag not in {"1", "true", "yes", "on"}:
+        return None
+
+    pb_port = parsed.port if parsed and parsed.port else 8090
+    data_dir = Path(os.environ.get("POCKETBASE_DATA_DIR", str(BASE_DIR / "pb_data"))).expanduser().resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [pb_bin, "serve", f"--http=127.0.0.1:{pb_port}", f"--dir={data_dir}"]
+    return pb_bin, cmd, data_dir, pb_port
+
+
+def _sync_pocketbase_superuser(pb_bin: str, data_dir: Path) -> None:
+    email = os.environ.get("POCKETBASE_ADMIN_EMAIL", "").strip()
+    password = os.environ.get("POCKETBASE_ADMIN_PASSWORD", "")
+    if not email or not password:
+        return
+    try:
+        res = subprocess.run(
+            [pb_bin, "superuser", "upsert", email, password, f"--dir={data_dir}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if res.returncode != 0:
+            subprocess.run(
+                [pb_bin, "admin", "create", email, password, f"--dir={data_dir}"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+    except Exception:
+        pass
+
+
+def _wait_for_local_port(port: int, timeout_s: float = 4.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                return
+        except OSError:
+            time.sleep(0.2)
+
+
 def main() -> None:
     load_dotenv(ENV_FILE)
 
@@ -544,6 +622,7 @@ def main() -> None:
     branch = os.environ.get("AUTO_UPDATE_BRANCH", "").strip() or current_branch()
 
     stopping = False
+    pb_proc: subprocess.Popen | None = None
     server_proc: subprocess.Popen | None = None
     tunnel_proc: subprocess.Popen | None = None
 
@@ -553,10 +632,23 @@ def main() -> None:
         stopping = True
         stop_process(tunnel_proc)
         stop_process(server_proc)
+        stop_process(pb_proc)
         sys.exit(0)
 
     signal.signal(signal.SIGINT, handle_exit)
     signal.signal(signal.SIGTERM, handle_exit)
+
+    pb_spec = resolve_pocketbase_spec()
+
+    def spawn_pocketbase() -> subprocess.Popen | None:
+        if pb_spec is None:
+            return None
+        pb_bin, cmd, data_dir, pb_port = pb_spec
+        _sync_pocketbase_superuser(pb_bin, data_dir)
+        print(f"[PocketBase] Starting local DB -> http://127.0.0.1:{pb_port} ...", flush=True)
+        proc = subprocess.Popen(cmd, cwd=str(BASE_DIR))
+        _wait_for_local_port(pb_port)
+        return proc
 
     def spawn_server() -> subprocess.Popen:
         return subprocess.Popen([sys.executable, "-u", str(SERVER_SCRIPT)], cwd=str(BASE_DIR))
@@ -588,6 +680,7 @@ def main() -> None:
         f"interval={interval}s, target={remote}/{branch})",
         flush=True,
     )
+    pb_proc = spawn_pocketbase()
     server_proc = spawn_server()
     tunnel_proc = spawn_tunnel()
     last_check = time.monotonic()
@@ -595,6 +688,12 @@ def main() -> None:
     try:
         while not stopping:
             time.sleep(1)
+
+            if pb_proc is not None and pb_proc.poll() is not None and not stopping:
+                print(f"[PocketBase] Exited with code {pb_proc.returncode}; restarting in 3s...", flush=True)
+                time.sleep(3)
+                if not stopping:
+                    pb_proc = spawn_pocketbase()
 
             if server_proc.poll() is not None and not stopping:
                 code = server_proc.returncode
@@ -621,11 +720,13 @@ def main() -> None:
                     if supervisor_changed:
                         print("[Supervisor] Reloading supervisor.py...", flush=True)
                         stop_process(tunnel_proc)
+                        stop_process(pb_proc)
                         os.execv(sys.executable, [sys.executable, "-u", str(SUPERVISOR_SCRIPT)])
                     server_proc = spawn_server()
     finally:
         stop_process(tunnel_proc)
         stop_process(server_proc)
+        stop_process(pb_proc)
 
 
 if __name__ == "__main__":

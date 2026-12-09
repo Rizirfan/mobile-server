@@ -342,6 +342,22 @@
     return getBackendUrl() ? url.href : `${url.pathname}${url.search}`;
   }
 
+  function getCsrfToken() {
+    const raw = document.cookie || "";
+    for (const part of raw.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      if (part.slice(0, idx).trim() === "pn_csrf") {
+        try {
+          return decodeURIComponent(part.slice(idx + 1).trim());
+        } catch {
+          return part.slice(idx + 1).trim();
+        }
+      }
+    }
+    return "";
+  }
+
   function authHeaders() {
     const headers = {};
     const token = getToken();
@@ -350,6 +366,11 @@
     }
     if (getBackendUrl()) {
       headers["ngrok-skip-browser-warning"] = "1";
+    } else {
+      const csrf = getCsrfToken();
+      if (csrf) {
+        headers["X-CSRF-Token"] = csrf;
+      }
     }
     return headers;
   }

@@ -19,7 +19,7 @@ A lightweight, zero-dependency private **Media Vault** and **Admin Console** des
 - **Offline Admin Guide (`/admin-guide` & [ADMIN_GUIDE.md](ADMIN_GUIDE.md))**:
   - Works completely without internet directly from the phone server or cached PWA shell
 - **Process Supervisor (`supervisor.py`)**:
-  - Manages `server.py` + tunnel, publishes rotating tunnel URLs to your own Gist, and auto-pulls updates from your own fork (`AUTO_UPDATE=1`)
+  - Manages `server.py` + optional local PocketBase (`127.0.0.1:8090`) + tunnel, publishes rotating tunnel URLs to your own Gist, and auto-pulls updates from your own fork (`AUTO_UPDATE=1`)
 
 ---
 
@@ -92,6 +92,17 @@ PocketNode has zero external CDNs or fonts, and `public/api.js` automatically pr
   2. Open `http://<phone-ip>:8080` from any device on the same network.
 
 For full Termux, `tmux`, Admin Console, and offline usage instructions, see **[ADMIN_GUIDE.md](ADMIN_GUIDE.md)** or `/admin-guide`.
+
+---
+
+## Optional: PocketBase Vector Database (Free & Offline-Capable)
+
+By default, PocketNode stores vector search records in local SQLite (`vectors.db`). You can switch `vector_db.py` to **PocketBase** (with automatic SQLite fallback):
+
+1. Download the PocketBase ARM64 Linux release into `~/mobile-server/bin/pocketbase` (or `$PREFIX/bin/pocketbase`) and make it executable (`chmod +x ~/mobile-server/bin/pocketbase`).
+2. In your local `.env`, set `POCKETBASE_URL=http://127.0.0.1:8090`, `POCKETBASE_AUTO_START=1`, `POCKETBASE_ADMIN_EMAIL`, and `POCKETBASE_ADMIN_PASSWORD`.
+3. Start `./start.sh` — `supervisor.py` keeps PocketBase bound strictly to `127.0.0.1:8090` (never exposed publicly), syncs the superuser, and `vector_db.py` auto-creates the locked `documents` collection.
+4. *(Optional)* Migrate existing `vectors.db` records by running `python3 migrate_vectors_to_pb.py`.
 
 ---
 

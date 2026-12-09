@@ -9,6 +9,11 @@ __pycache__/
 *.bak
 .cloudflared/
 .tunnel_url
+pb_data/
+pocketbase
+pocketbase.exe
+bin/pocketbase
+bin/pocketbase.exe
 *.db
 *.db-wal
 *.db-shm

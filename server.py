@@ -6,6 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import hmac
 import json
+import logging
 import mimetypes
 import os
 from pathlib import Path
@@ -23,13 +24,20 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from discovery import publish_discovery_url
 from user_db import DuplicateUserError, UserDB
-from vector_db import VectorDB
+from vector_db import create_vector_db
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
 ENV_FILE = BASE_DIR / ".env"
 START_TIME = time.monotonic()
 CHUNK_SIZE = 256 * 1024
+
+logger = logging.getLogger("pocketnode")
+logger.setLevel(logging.ERROR)
+if not logger.handlers:
+    _log_handler = logging.StreamHandler()
+    _log_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+    logger.addHandler(_log_handler)
 
 
 def detect_git_version() -> str:
@@ -137,12 +145,48 @@ ACTIVE_CONTENT_EXTS = {
     ".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".swf", ".mhtml",
 }
 VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
-VECTOR_DB = VectorDB(VECTOR_DB_PATH)
+POCKETBASE_URL = os.environ.get("POCKETBASE_URL", "").strip().rstrip("/")
+POCKETBASE_ADMIN_EMAIL = os.environ.get("POCKETBASE_ADMIN_EMAIL", "").strip()
+POCKETBASE_ADMIN_PASSWORD = os.environ.get("POCKETBASE_ADMIN_PASSWORD", "")
+POCKETBASE_COLLECTION = os.environ.get("POCKETBASE_COLLECTION", "documents").strip() or "documents"
+POCKETBASE_FALLBACK_SQLITE = os.environ.get("POCKETBASE_FALLBACK_SQLITE", "1").strip().lower() not in {"0", "false", "no", "off"}
+VECTOR_DB = create_vector_db(
+    VECTOR_DB_PATH,
+    pb_url=POCKETBASE_URL,
+    pb_email=POCKETBASE_ADMIN_EMAIL,
+    pb_password=POCKETBASE_ADMIN_PASSWORD,
+    pb_collection=POCKETBASE_COLLECTION,
+    fallback_sqlite=POCKETBASE_FALLBACK_SQLITE,
+)
 AUTH_DB_PATH = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "users.db"))).expanduser().resolve()
 USER_DB = UserDB(AUTH_DB_PATH)
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip().lower() not in {"0", "false", "no", "off"}
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
+CSRF_COOKIE = "pn_csrf"
+HTML_CLEAN_ROUTES = {
+    "/",
+    "/vault",
+    "/vault/",
+    "/login",
+    "/login/",
+    "/admin",
+    "/admin/",
+    "/admin-root",
+    "/admin-root/",
+    "/admin-login",
+    "/admin-login/",
+    "/admin-guide",
+    "/admin-guide/",
+}
+RESERVED_DEVICE_NAMES = {
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+}
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
 if FRONTEND_URL and "*" not in CORS_ORIGINS:
@@ -214,10 +258,23 @@ class AuthRateLimiter:
         self._ip_events: dict[str, list[float]] = {}
         self._reg_events: dict[str, list[float]] = {}
         self._failed_logins: dict[tuple[str, str], list[float]] = {}
+        self._buckets: dict[tuple[str, str], list[float]] = {}
 
     @staticmethod
     def _prune(events: list[float], cutoff: float) -> list[float]:
         return [ts for ts in events if ts >= cutoff]
+
+    def check_bucket(self, bucket: str, ip: str, window_s: int, limit: int) -> int:
+        now = time.monotonic()
+        key = (bucket, ip)
+        with self._lock:
+            recent = self._prune(self._buckets.get(key, []), now - window_s)
+            if len(recent) >= limit:
+                self._buckets[key] = recent
+                return max(1, int(recent[0] + window_s - now))
+            recent.append(now)
+            self._buckets[key] = recent
+            return 0
 
     def check_auth_ip(self, ip: str, window_s: int = 300, limit: int = 25) -> int:
         now = time.monotonic()
@@ -418,6 +475,9 @@ def sanitize_filename(name: str, *, allow_hidden: bool = False) -> str:
     base = Path(raw).name.strip()
     if not base or base in {".", ".."} or len(base) > 200 or ":" in base:
         raise ValueError("Invalid filename")
+    stem = Path(base).stem.lower()
+    if base.lower() in RESERVED_DEVICE_NAMES or stem in RESERVED_DEVICE_NAMES:
+        raise ValueError("Filename is reserved")
     if not allow_hidden and base.startswith("."):
         raise ValueError("Hidden dotfiles are not allowed")
     return base
@@ -483,7 +543,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, Authorization, Range, ngrok-skip-browser-warning",
+            "Content-Type, Authorization, Range, X-CSRF-Token, ngrok-skip-browser-warning",
         )
         self.send_header(
             "Access-Control-Expose-Headers",
@@ -495,16 +555,15 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        if self._is_https_request():
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         self.send_header(
             "Permissions-Policy",
             "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
         )
         is_html_doc = (
             not path_only.startswith(("/media/", "/stream/", "/api/"))
-            and (
-                path_only in {"/", "/vault", "/vault/", "/login", "/login/", "/admin", "/admin/", "/admin-root", "/admin-root/", "/admin-login", "/admin-login/"}
-                or path_only.endswith(".html")
-            )
+            and (path_only in HTML_CLEAN_ROUTES or path_only.endswith(".html"))
         )
         if is_html_doc:
             self.send_header(
@@ -526,7 +585,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         path_only = urlparse(self.path).path
         if (
-            path_only in {"/", "/vault", "/vault/", "/login", "/login/", "/admin", "/admin/", "/admin-root", "/admin-root/", "/admin-login", "/admin-login/", "/sw.js", "/manifest.webmanifest"}
+            path_only in HTML_CLEAN_ROUTES
+            or path_only in {"/sw.js", "/manifest.webmanifest"}
             or path_only.endswith((".html", ".css", ".js"))
         ):
             self.send_header("Cache-Control", "no-cache")
@@ -541,14 +601,20 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
-    def _send_json(self, payload: dict, status: int = 200, extra_headers: dict | None = None) -> None:
+    def _send_json(
+        self,
+        payload: dict,
+        status: int = 200,
+        extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
+    ) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         if extra_headers:
-            for k, v in extra_headers.items():
+            items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
+            for k, v in items:
                 self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
@@ -571,30 +637,73 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
-    def _extract_auth_token(self) -> str:
+    def _parse_cookies(self) -> SimpleCookie:
+        cookies = SimpleCookie()
+        cookie_header = self.headers.get("Cookie", "")
+        if cookie_header:
+            try:
+                cookies.load(cookie_header)
+            except Exception:
+                return SimpleCookie()
+        return cookies
+
+    def _extract_auth_details(self) -> tuple[str, str]:
         auth_header = self.headers.get("Authorization", "").strip()
         if auth_header.lower().startswith("bearer "):
             token = auth_header[7:].strip()
             if token:
-                return token
+                return token, "bearer"
 
         query = parse_qs(urlparse(self.path).query)
         query_token = query.get("token", [""])[0].strip()
         if query_token:
-            return query_token
+            return query_token, "query"
 
-        cookie_header = self.headers.get("Cookie", "")
-        if cookie_header:
-            cookies = SimpleCookie()
-            try:
-                cookies.load(cookie_header)
-            except Exception:
-                return ""
-            morsel = cookies.get(AUTH_COOKIE)
-            if morsel and morsel.value:
-                return morsel.value
+        morsel = self._parse_cookies().get(AUTH_COOKIE)
+        if morsel and morsel.value:
+            return morsel.value, "cookie"
 
-        return ""
+        return "", ""
+
+    def _extract_auth_token(self) -> str:
+        return self._extract_auth_details()[0]
+
+    def _auth_cookie_headers(self, session_token: str | None = None, *, clear: bool = False) -> list[tuple[str, str]]:
+        secure_flag = "; Secure" if self._is_https_request() else ""
+        if clear:
+            return [
+                ("Set-Cookie", f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_flag}"),
+                ("Set-Cookie", f"{CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0{secure_flag}"),
+            ]
+        assert session_token is not None
+        csrf_token = secrets.token_urlsafe(32)
+        return [
+            ("Set-Cookie", f"{AUTH_COOKIE}={session_token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800{secure_flag}"),
+            ("Set-Cookie", f"{CSRF_COOKIE}={csrf_token}; Path=/; SameSite=Lax; Max-Age=604800{secure_flag}"),
+        ]
+
+    def _csrf_bootstrap_headers(self) -> list[tuple[str, str]]:
+        token, source = self._extract_auth_details()
+        if source != "cookie" or not verify_session_token(token):
+            return []
+        morsel = self._parse_cookies().get(CSRF_COOKIE)
+        if morsel and morsel.value:
+            return []
+        secure_flag = "; Secure" if self._is_https_request() else ""
+        csrf_token = secrets.token_urlsafe(32)
+        return [("Set-Cookie", f"{CSRF_COOKIE}={csrf_token}; Path=/; SameSite=Lax; Max-Age=604800{secure_flag}")]
+
+    def _require_csrf_if_cookie(self) -> bool:
+        token, source = self._extract_auth_details()
+        if source != "cookie" or not token:
+            return True
+        morsel = self._parse_cookies().get(CSRF_COOKIE)
+        cookie_csrf = morsel.value if morsel and morsel.value else ""
+        header_csrf = self.headers.get("X-CSRF-Token", "").strip()
+        if not cookie_csrf or not header_csrf or not hmac.compare_digest(header_csrf, cookie_csrf):
+            self._send_json({"error": "CSRF token missing or invalid"}, status=403)
+            return False
+        return True
 
     def _authenticated_user(self) -> str | None:
         token = self._extract_auth_token()
@@ -606,10 +715,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         return self._authenticated_user() is not None
 
     def _require_auth_json(self) -> bool:
-        if self._is_authenticated():
-            return True
-        self._send_json({"error": "Authentication required"}, status=401)
-        return False
+        if not self._is_authenticated():
+            self._send_json({"error": "Authentication required"}, status=401)
+            return False
+        if self.command == "POST" and not self._require_csrf_if_cookie():
+            return False
+        return True
 
     def _require_admin_json(self) -> str | None:
         auth_user = self._authenticated_user()
@@ -619,7 +730,32 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if user_role(auth_user) != "admin":
             self._send_json({"error": "Admin access required"}, status=403)
             return None
+        if self.command == "POST" and not self._require_csrf_if_cookie():
+            return None
         return auth_user
+
+    def _check_api_rate_limit(self, route: str) -> bool:
+        if not route.startswith("/api/"):
+            return True
+        ip = self._client_ip()
+        wait = AUTH_LIMITER.check_bucket("api", ip, window_s=60, limit=300)
+        if wait > 0:
+            self._send_json(
+                {"error": f"Too many API requests. Try again in {wait}s."},
+                status=429,
+                extra_headers={"Retry-After": str(wait)},
+            )
+            return False
+        if self.command == "POST" and route.startswith("/api/admin/") and route != "/api/admin/fs/upload":
+            admin_wait = AUTH_LIMITER.check_bucket("admin_post", ip, window_s=60, limit=60)
+            if admin_wait > 0:
+                self._send_json(
+                    {"error": f"Too many admin requests. Try again in {admin_wait}s."},
+                    status=429,
+                    extra_headers={"Retry-After": str(admin_wait)},
+                )
+                return False
+        return True
 
     def _stream_media_file(self, file_path: Path, download: bool = False) -> None:
         if not file_path.is_file():
@@ -728,6 +864,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if not file_path.is_file():
             self._send_text("Not found", 404)
             return
+        if classify_file(file_path) != "video":
+            self._send_json({"error": "Not a video file"}, status=400)
+            return
 
         ffmpeg_bin = shutil.which("ffmpeg")
         if not ffmpeg_bin:
@@ -804,8 +943,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 target_dir.iterdir(),
                 key=lambda p: (not p.is_dir(), p.name.lower()),
             )
-        except OSError as exc:
-            self._send_json({"error": f"Cannot read directory: {exc}"}, status=403)
+        except OSError:
+            logger.exception("Cannot read media directory")
+            self._send_json({"error": "Cannot read directory"}, status=403)
             return
 
         for entry in entries:
@@ -865,7 +1005,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 },
                 "user": self._authenticated_user(),
                 "role": user_role(self._authenticated_user()),
-            }
+            },
+            extra_headers=self._csrf_bootstrap_headers() or None,
         )
 
     def _handle_upload(
@@ -941,6 +1082,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             else:
                 sync_media_vector_after_write(dest)
         except Exception:
+            logger.exception("Upload failed on %s", self.path)
             if tmp_dest.exists():
                 tmp_dest.unlink(missing_ok=True)
             self._send_json({"error": "Upload failed"}, status=500)
@@ -977,6 +1119,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         route = parsed.path
         query = parse_qs(parsed.query)
 
+        if not self._check_api_rate_limit(route):
+            return
+
         if route == "/health":
             self._send_json({"status": "ok"})
             return
@@ -1011,7 +1156,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             }
             if auth_user is not None:
                 payload["registered_users"] = USER_DB.count()
-            self._send_json(payload)
+            self._send_json(payload, extra_headers=self._csrf_bootstrap_headers() or None)
             return
 
         if route == "/api/admin/overview":
@@ -1066,7 +1211,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "vectors": VECTOR_DB.stats(),
                     },
                     "users": USER_DB.list_users(),
-                }
+                },
+                extra_headers=self._csrf_bootstrap_headers() or None,
             )
             return
 
@@ -1092,8 +1238,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     target_dir.iterdir(),
                     key=lambda p: (not p.is_dir(), p.name.lower()),
                 )
-            except OSError as exc:
-                self._send_json({"error": f"Cannot read directory: {exc}"}, status=403)
+            except OSError:
+                logger.exception("Cannot read admin directory")
+                self._send_json({"error": "Cannot read directory"}, status=403)
                 return
 
             for entry in entries:
@@ -1140,7 +1287,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "used_bytes": usage.used,
                         "free_bytes": usage.free,
                     },
-                }
+                },
+                extra_headers=self._csrf_bootstrap_headers() or None,
             )
             return
 
@@ -1167,8 +1315,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             except UnicodeDecodeError:
                 self._send_json({"error": "Binary file cannot be edited as UTF-8 text"}, status=415)
                 return
-            except OSError as exc:
-                self._send_json({"error": f"Cannot read file: {exc}"}, status=403)
+            except OSError:
+                logger.exception("Cannot read admin file")
+                self._send_json({"error": "Cannot read file"}, status=403)
                 return
             self._send_json(
                 {
@@ -1282,6 +1431,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         route = parsed.path
         query = parse_qs(parsed.query)
 
+        if not self._check_api_rate_limit(route):
+            return
+
         if route == "/api/auth/login":
             client_ip = self._client_ip()
             ip_wait = AUTH_LIMITER.check_auth_ip(client_ip)
@@ -1321,12 +1473,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 AUTH_LIMITER.clear_login_failures(client_ip, user)
                 role = user_role(matched_user)
                 token = make_session_token(matched_user)
-                secure_flag = "; Secure" if self._is_https_request() else ""
                 self._send_json(
                     {"ok": True, "user": matched_user, "role": role, "token": token},
-                    extra_headers={
-                        "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800{secure_flag}"
-                    },
+                    extra_headers=self._auth_cookie_headers(token),
                 )
             else:
                 AUTH_LIMITER.record_login_failure(client_ip, user)
@@ -1368,13 +1517,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return
 
             token = make_session_token(created["username"])
-            secure_flag = "; Secure" if self._is_https_request() else ""
             self._send_json(
                 {"ok": True, "user": created["username"], "role": created["role"], "token": token},
                 status=201,
-                extra_headers={
-                    "Set-Cookie": f"{AUTH_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800{secure_flag}"
-                },
+                extra_headers=self._auth_cookie_headers(token),
             )
             return
 
@@ -1496,8 +1642,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 )
             except (ValueError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
-            except Exception as exc:
-                self._send_json({"error": f"Publish failed: {exc}"}, status=500)
+            except Exception:
+                logger.exception("Publish failed")
+                self._send_json({"error": "Publish failed"}, status=500)
             return
 
         if route == "/api/admin/discovery":
@@ -1655,15 +1802,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         if route == "/api/auth/logout":
+            if self._is_authenticated() and not self._require_csrf_if_cookie():
+                return
             active_token = self._extract_auth_token()
             if active_token:
                 exp = parse_session_exp(active_token)
                 if exp > 0:
                     USER_DB.revoke_token(token_digest(active_token), exp)
-            secure_flag = "; Secure" if self._is_https_request() else ""
             self._send_json(
                 {"ok": True},
-                extra_headers={"Set-Cookie": f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_flag}"},
+                extra_headers=self._auth_cookie_headers(clear=True),
             )
             return
 
@@ -1861,7 +2009,8 @@ def main() -> None:
     print(f"Static root: {PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
     print(f"Admin root:  {ADMIN_ROOT}", flush=True)
-    print(f"Vector DB:   {VECTOR_DB_PATH}", flush=True)
+    vec_info = getattr(VECTOR_DB, "safe_url", None) or str(VECTOR_DB_PATH)
+    print(f"Vector DB:   {getattr(VECTOR_DB, 'backend', 'sqlite')} ({vec_info})", flush=True)
     print(f"Auth DB:     {AUTH_DB_PATH}", flush=True)
     try:
         server.serve_forever()
