@@ -54,6 +54,7 @@ const els = {
   dropzone: document.getElementById("dropzone"),
   refreshBtn: document.getElementById("refresh-btn"),
   mkdirBtn: document.getElementById("mkdir-btn"),
+  mkdirBtnMobile: document.getElementById("mkdir-btn-mobile"),
   searchInput: document.getElementById("search-input"),
   sortSelect: document.getElementById("sort-select"),
   myCreatedBtn: document.getElementById("my-created-toggle"),
@@ -147,11 +148,20 @@ function formatBytes(bytes) {
 function openSidebar() {
   els.sidebar.classList.add("open");
   els.sidebarBackdrop.hidden = false;
+  document.body.classList.add("drawer-open");
 }
 
 function closeSidebar() {
   els.sidebar.classList.remove("open");
   els.sidebarBackdrop.hidden = true;
+  document.body.classList.remove("drawer-open");
+}
+
+function triggerVaultEnter() {
+  if (!els.mediaGrid) return;
+  els.mediaGrid.classList.remove("pn-view-enter");
+  void els.mediaGrid.offsetWidth;
+  els.mediaGrid.classList.add("pn-view-enter");
 }
 
 function setDir(dir, pushHash = true) {
@@ -179,6 +189,7 @@ function applyViewMode() {
   els.mediaGrid.classList.toggle("list-view", isList);
   els.viewGridBtn.classList.toggle("active", !isList);
   els.viewListBtn.classList.toggle("active", isList);
+  triggerVaultEnter();
 }
 
 function renderVaultSkeletons(count = 8) {
@@ -339,6 +350,7 @@ function renderBreadcrumbs(dir) {
     });
     els.breadcrumbs.appendChild(btn);
   }
+  els.breadcrumbs.scrollLeft = els.breadcrumbs.scrollWidth;
 }
 
 const TYPE_ORDER = { video: 0, image: 1, audio: 2, file: 3 };
@@ -379,6 +391,7 @@ function renderFilteredGrid() {
   els.itemCount.textContent = `${totalCount} ${totalCount === 1 ? "item" : "items"}`;
 
   renderGrid(folders, files);
+  triggerVaultEnter();
 }
 
 function createQuickFolder(folder, openFolder) {
@@ -709,6 +722,32 @@ els.menuBtn.addEventListener("click", openSidebar);
 els.sidebarClose.addEventListener("click", closeSidebar);
 els.sidebarBackdrop.addEventListener("click", closeSidebar);
 
+if (els.sidebar) {
+  let swipeStartX = 0;
+  let swipeStartY = 0;
+  els.sidebar.addEventListener(
+    "touchstart",
+    (e) => {
+      if (!els.sidebar.classList.contains("open") || !e.touches.length) return;
+      swipeStartX = e.touches[0].clientX;
+      swipeStartY = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+  els.sidebar.addEventListener(
+    "touchend",
+    (e) => {
+      if (!els.sidebar.classList.contains("open") || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - swipeStartX;
+      const dy = Math.abs(e.changedTouches[0].clientY - swipeStartY);
+      if (dx < -55 && dy < 60) {
+        closeSidebar();
+      }
+    },
+    { passive: true }
+  );
+}
+
 els.logoutBtn.addEventListener("click", async () => {
   try {
     await PocketAPI.apiFetch("/api/auth/logout", { method: "POST" });
@@ -721,12 +760,17 @@ els.logoutBtn.addEventListener("click", async () => {
 
 els.refreshBtn.addEventListener("click", () => loadDirectory());
 
-els.mkdirBtn.addEventListener("click", () => {
+function openMkdirModal() {
   closeSidebar();
   els.mkdirInput.value = "";
   els.mkdirModal.hidden = false;
   els.mkdirInput.focus();
-});
+}
+
+els.mkdirBtn.addEventListener("click", openMkdirModal);
+if (els.mkdirBtnMobile) {
+  els.mkdirBtnMobile.addEventListener("click", openMkdirModal);
+}
 
 function closeMkdirModal() {
   els.mkdirModal.hidden = true;

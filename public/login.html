@@ -322,7 +322,8 @@
           if (data.token) {
             PocketAPI.setToken(data.token);
           }
-          window.location.replace("/vault.html");
+          document.body.classList.add("is-navigating");
+          setTimeout(() => window.location.replace("/vault.html"), 120);
           return;
         }
         errEl.textContent =
