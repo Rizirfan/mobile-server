@@ -497,6 +497,13 @@ function toggleSelectPath(relPath, cardEl) {
   updateBulkBar();
 }
 
+function toggleDotMenu(btn, path, name) {
+  const menu = btn.nextElementSibling;
+  if (menu && menu.classList.contains("dot-menu-list")) {
+    menu.classList.toggle("visible");
+  }
+}
+
 function syncMoveSubmitLabel() {
   if (!els.moveSubmit || !els.moveNewInput) return;
   const newName = els.moveNewInput.value.trim();
@@ -757,12 +764,54 @@ function renderGrid(folders, files) {
       actions.append(delBtn);
     }
 
+    // Dot menu button for folder actions
+    const dotMenuBtn = document.createElement("button");
+    dotMenuBtn.type = "button";
+    dotMenuBtn.className = "dot-menu-btn";
+    dotMenuBtn.setAttribute("aria-label", "Folder actions");
+    dotMenuBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="3" r="1"/><circle cx="21" cy="3" r="1"/><circle cx="3" cy="21" r="1"/><circle cx="21" cy="21" r="1"/><line x1="3" y1="21" x2="21" y2="3"/><line x1="21" y1="3" x2="3" y2="21"/></svg>';
+    dotMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleDotMenu(dotMenuBtn, folder.path, folder.name);
+    });
+
     card.addEventListener("click", (e) => {
       if (!state.selectMode || e.target.closest("button, a")) return;
       toggleSelectPath(folder.path, card);
     });
-    card.append(check, thumb, meta, actions);
+
+    // Dot menu container
+    const dotMenu = document.createElement("ul");
+    dotMenu.className = "dot-menu-list";
+    dotMenu.innerHTML = `
+      <li><a class="dot-menu-item" href="#" data-action="rename">Rename</a></li>
+      <li><a class="dot-menu-item danger" href="#" data-action="delete">Delete</a></li>
+    `;
+
+    const renameAction = dotMenu.querySelector('[data-action="rename"]');
+    const deleteAction = dotMenu.querySelector('[data-action="delete"]');
+
+    renameAction.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openRenameFolder(folder.path, folder.name);
+    });
+
+    deleteAction.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      requestDelete(folder.path, folder.name);
+      dotMenu.classList.remove("visible");
+    });
+
+    card.append(check, thumb, meta, actions, dotMenuBtn, dotMenu);
     els.mediaGrid.appendChild(card);
+
+    // Right-click to show dot menu
+    card.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      toggleDotMenu(dotMenuBtn, folder.path, folder.name);
+    });
   }
 
   files.forEach((file, idx) => {
@@ -926,6 +975,36 @@ function requestDelete(path, name) {
 function closeDeleteModal() {
   state.pendingDelete = null;
   els.deleteModal.hidden = true;
+}
+
+async function openRenameFolder(oldPath, oldName) {
+  const newName = prompt("Rename folder:", oldName);
+  if (!newName || newName.trim() === "" || newName === oldName) {
+    showToast(newName ? "Renamed" : "Rename canceled", newName ? "success" : "info");
+    return;
+  }
+  const sanitized = sanitizeFilename(newName);
+  if (!sanitized) {
+    showToast("Invalid folder name", "error");
+    return;
+  }
+  const res = await PocketAPI.apiFetch("/api/media/mkdir", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dir: oldPath, name: sanitized }),
+  });
+  if (res.status === 401) {
+    PocketAPI.clearToken();
+    window.location.replace("/login.html");
+    return;
+  }
+  if (res.ok) {
+    showToast(`Renamed folder to "${newName}"`, "success");
+    await loadDirectory();
+  } else {
+    const data = await res.json().catch(() => ({}));
+    showToast(data.error || "Rename failed", "error");
+  }
 }
 
 async function confirmDelete() {

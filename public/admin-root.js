@@ -130,7 +130,11 @@ function openSidebar() {
 
 function closeSidebar() {
   els.sidebar.classList.remove("open");
+  // Reset transform explicitly for safety
+  els.sidebar.style.transform = "";
   els.sidebarBackdrop.hidden = true;
+  // Ensure backdrop is not blocking interactions
+  els.sidebarBackdrop.style.display = "none";
 }
 
 function applyViewMode() {
