@@ -2,7 +2,7 @@
 
 This manual explains how to control PocketNode from Termux and the Web Admin Console, including **100% offline / no-internet operation** over localhost, local Wi-Fi, or Mobile Hotspot.
 
-> **Offline Web Version:** When `server.py` is running (or cached by the PWA Service Worker), you can also open this guide in your browser with zero internet at:
+> **Offline Web Version:** When `server.py` is running (or cached by the PWA Service Worker), open this guide in your browser with zero internet at:
 > - On the phone: `http://127.0.0.1:8080/admin-guide`
 > - Over Wi-Fi / Hotspot: `http://<phone-ip>:8080/admin-guide`
 
@@ -22,16 +22,11 @@ PocketNode uses zero external CDNs or fonts. Every HTML, CSS, and JS asset is se
      # or
      ifconfig | grep "inet "
      ```
-   - Open `http://<phone-ip>:8080` (for example `http://192.168.43.1:8080` or `http://192.168.1.50:8080`) in any browser.
+   - Open `http://<phone-ip>:8080` in any browser.
 3. **Same-origin automatic priority:**
    When opened via `http://127.0.0.1:8080` or `http://<phone-ip>:8080`, `public/api.js` detects the local backend automatically and stays in **Same-origin** mode without waiting for GitHub Gist or Cloudflare.
-4. **Pure offline `.env` mode (optional):**
-   If you want to disable tunnels and git polling completely while offline:
-   ```env
-   TUNNEL_MODE=off
-   AUTO_UPDATE=0
-   ```
-   *(Even if `TUNNEL_MODE=auto` is left enabled, `server.py` still runs normally on port `8080` when there is no internet.)*
+4. **Pure offline mode (optional):**
+   Set `TUNNEL_MODE=off` and `AUTO_UPDATE=0` in your phone's local `.env` to disable tunnels and git polling completely while offline.
 
 ---
 
@@ -40,7 +35,6 @@ PocketNode uses zero external CDNs or fonts. Every HTML, CSS, and JS asset is se
 Run PocketNode inside `tmux` so Android keeps it alive in the background.
 
 ```bash
-# Start in a new tmux session
 cd ~/mobile-server
 tmux new -s server
 ./start.sh
@@ -73,57 +67,40 @@ tmux new -s server
 | **Status JSON** | `/api/status` | Unauthenticated health check (`status`, `version`, `allow_registration`, user count). |
 
 ### Managing Accounts
-- Go to **Admin Console → Accounts** to search registered users, promote/demote roles (`Make Admin` / `Make User`), or delete accounts.
-- To close public registration, set `ALLOW_REGISTRATION=0` in `.env` and restart `./start.sh`.
+- Go to **Admin Console → Accounts** to search users, promote/demote roles (`Make Admin` / `Make User`), or delete accounts.
+- To close public registration, set `ALLOW_REGISTRATION=0` in your phone's `.env` and restart `./start.sh`.
 
 ---
 
-## 4. Fixed Public URL via GitHub Gist Discovery (When Online)
+## 4. Fixed Public URL via Your Own GitHub Gist
 
-Because free Cloudflare Quick Tunnels (`*.trycloudflare.com`) generate a new domain on every restart:
+1. Create your own **Public Gist** containing `pocketnode.json`.
+2. Add your Gist ID to your **Render/Vercel Environment Variables** (`DISCOVERY_GIST_ID`) so it stays out of public Git commits.
+3. Add `DISCOVERY_GIST_ID` and a `gist`-scoped `GITHUB_GIST_TOKEN` to your **phone's local `.env`**.
+4. Whenever `cloudflared` assigns a new URL, `supervisor.py` updates your Gist and your Render/Vercel frontend connects automatically.
 
-1. `public/config.js` stores your public `DISCOVERY_GIST_ID`.
-2. On the phone, `.env` stores `DISCOVERY_GIST_ID` and `GITHUB_GIST_TOKEN` (classic GitHub token with `gist` scope).
-3. When `cloudflared` starts, `supervisor.py` calls `discovery.py` to update `pocketnode.json` in that public Gist.
-4. Users only ever visit your fixed Render URL (for example `https://mobile-server-1-rb49.onrender.com`); `public/api.js` reads the active tunnel URL from the Gist automatically.
-
-> **Security:** Never commit `.env` to GitHub and never put `GITHUB_GIST_TOKEN`, `MEDIA_PASS`, or `SESSION_SECRET` into `public/config.js` or Render. Only `DISCOVERY_GIST_ID` is public.
+> **Security:** Never commit `.env` to GitHub and never put `GITHUB_GIST_TOKEN`, `MEDIA_PASS`, or `SESSION_SECRET` into `public/config.js` or hosting environment variables.
 
 ---
 
-## 5. `.env` Reference (Phone)
+## 5. Configuration Keys (see `.env.example`)
 
-```env
-HOST=0.0.0.0
-PORT=8080
+Copy `.env.example` to `.env` on your device (`cp .env.example .env`) and keep `.env` strictly local:
 
-MEDIA_USER=admin
-MEDIA_PASS=your-strong-password
-ALLOW_REGISTRATION=1
-
-MEDIA_DIR=/data/data/com.termux/files/home/storage/shared/PocketNode
-ADMIN_ROOT_DIR=
-
-AUTO_UPDATE=1
-AUTO_UPDATE_INTERVAL=20
-AUTO_UPDATE_REMOTE=origin
-AUTO_UPDATE_BRANCH=main
-
-CORS_ORIGINS=*
-MAX_UPLOAD_MB=2048
-
-TUNNEL_MODE=auto
-CLOUDFLARED_TUNNEL_TOKEN=
-AUTO_PUSH_CONFIG=0
-FRONTEND_URL=https://mobile-server-1-rb49.onrender.com
-
-DISCOVERY_GIST_ID=your_public_gist_id
-GITHUB_GIST_TOKEN=your_github_classic_gist_token
-GITHUB_REPO_TOKEN=
-GITHUB_REPO=Rizirfan/mobile-server
-GITHUB_BRANCH=main
-GITHUB_CONFIG_PATH=public/config.js
-```
+| Key | Purpose |
+| --- | --- |
+| `HOST` / `PORT` | Bind address and HTTP port (default `0.0.0.0:8080`). |
+| `MEDIA_USER` / `MEDIA_PASS` | Primary admin login credentials (use a strong password). |
+| `ALLOW_REGISTRATION` | `0` disables public sign-ups (recommended); `1` allows sign-ups. |
+| `MEDIA_DIR` | Folder where User Vault media and uploads are stored. |
+| `ADMIN_ROOT_DIR` | Base directory for Mobile Root in `/admin-root`. |
+| `CORS_ORIGINS` | Allowed frontend origin (recommended: your exact frontend URL). |
+| `TUNNEL_MODE` | `auto`, `cloudflared`, `localhost.run`, or `off` (offline/LAN only). |
+| `CLOUDFLARED_TUNNEL_TOKEN` | Optional Cloudflare Named Tunnel token for a custom domain. |
+| `DISCOVERY_GIST_ID` | Your own public Gist ID (also set in Render Environment Variables). |
+| `GITHUB_GIST_TOKEN` | Your own `gist`-scoped GitHub token on the phone only. |
+| `AUTO_PUSH_CONFIG` | Keep `0` when using Gist discovery so Git stays clean. |
+| `AUTO_UPDATE` | `1` auto-pulls `origin/main`; `0` disables auto-update. |
 
 ---
 
@@ -131,6 +108,6 @@ GITHUB_CONFIG_PATH=public/config.js
 
 - **Browser says "Offline" on local Wi-Fi / Hotspot:** Use `http://<phone-ip>:8080` (HTTP, not HTTPS) and confirm `./start.sh` is running in Termux.
 - **`AUTO_PUSH_CONFIG` or `GITHUB_REPO` misbehaves:** Run `cat ~/mobile-server/.env` and verify no two `KEY=VALUE` pairs were merged onto one line by `nano`.
-- **Gist not updating:** Confirm the Gist is **Public**, contains a file named `pocketnode.json`, and `GITHUB_GIST_TOKEN` has the `gist` scope. Look for `[Discovery] Published active URL to Gist` in Termux logs.
-- **Render site still shows "Server not connected":** Wait ~1 minute after pushing `public/config.js` for Render to finish deploying, then reload the page.
+- **Gist not updating:** Confirm the Gist is **Public**, contains a file named `pocketnode.json`, and `GITHUB_GIST_TOKEN` has the `gist` scope.
+- **Render site still shows "Server not connected":** Confirm `DISCOVERY_GIST_ID` is set in Render's Environment Variables and Render finished deploying.
 - **MKV/HEVC video has no audio or fails to play:** Install FFmpeg in Termux (`pkg install -y ffmpeg`).

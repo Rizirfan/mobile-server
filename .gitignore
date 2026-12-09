@@ -1,7 +1,12 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
 *.log
+*.pem
+*.key
+*.bak
 .cloudflared/
 .tunnel_url
 *.db

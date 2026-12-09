@@ -1,6 +1,7 @@
-// Configured by the admin (either directly here, via Render env vars, or auto-discovered from Gist).
-// Users never need to enter or paste a server address.
+// Template defaults — keep empty in public repositories.
+// Set DISCOVERY_GIST_ID or BACKEND_URL in your hosting environment variables (e.g. Render)
+// or locally on your device so forks never point to another owner's server.
 window.POCKETNODE_CONFIG = {
   BACKEND_URL: "",
-  DISCOVERY_GIST_ID: "da7c5c623b0ecab5b478373bebc7191f",
+  DISCOVERY_GIST_ID: "",
 };
