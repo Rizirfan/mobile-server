@@ -1,4 +1,4 @@
-const CACHE_NAME = "pocketnode-shell-v3";
+const CACHE_NAME = "pocketnode-shell-v4";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -45,6 +45,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/media/") ||
     url.pathname.startsWith("/stream/") ||
+    url.pathname === "/pb" ||
+    url.pathname.startsWith("/pb/") ||
     url.pathname === "/config.js"
   ) {
     return;

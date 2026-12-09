@@ -1,6 +1,7 @@
 """Lightweight static + Media Vault HTTP server for Termux / mobile hosting."""
 
 from http import HTTPStatus
+import http.client
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
@@ -20,9 +21,12 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import parse_qs, quote, unquote, urlparse
+import urllib.error
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+import urllib.request
 
 from discovery import publish_discovery_url
+from pb_client import sanitize_pb_url
 from user_db import DuplicateUserError, create_user_db
 from vector_db import create_vector_db
 
@@ -150,6 +154,43 @@ POCKETBASE_ADMIN_EMAIL = os.environ.get("POCKETBASE_ADMIN_EMAIL", "").strip()
 POCKETBASE_ADMIN_PASSWORD = os.environ.get("POCKETBASE_ADMIN_PASSWORD", "")
 POCKETBASE_COLLECTION = os.environ.get("POCKETBASE_COLLECTION", "documents").strip() or "documents"
 POCKETBASE_FALLBACK_SQLITE = os.environ.get("POCKETBASE_FALLBACK_SQLITE", "1").strip().lower() not in {"0", "false", "no", "off"}
+PB_PROXY_PREFIX = "/pb"
+PB_SKIP_REQ_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "host",
+    "accept-encoding",
+    "cookie",
+}
+PB_SKIP_RESP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "content-encoding",
+    "content-length",
+    "x-frame-options",
+    "x-content-type-options",
+    "referrer-policy",
+    "cross-origin-opener-policy",
+    "strict-transport-security",
+    "permissions-policy",
+    "access-control-allow-origin",
+    "access-control-allow-credentials",
+    "access-control-allow-methods",
+    "access-control-allow-headers",
+    "access-control-expose-headers",
+}
 VECTOR_DB = create_vector_db(
     VECTOR_DB_PATH,
     pb_url=POCKETBASE_URL,
@@ -497,6 +538,44 @@ def user_role(username: str | None) -> str:
     return USER_DB.get_role(username)
 
 
+def _pb_upstream_url() -> str:
+    if POCKETBASE_URL:
+        return POCKETBASE_URL
+    auto_flag = os.environ.get("POCKETBASE_AUTO_START", "1").strip().lower()
+    if auto_flag in {"0", "false", "no", "off"}:
+        return ""
+    has_local_pb = any(
+        (
+            (BASE_DIR / "pb_data").is_dir(),
+            (BASE_DIR / "pocketbase").is_file(),
+            (BASE_DIR / "pocketbase.exe").is_file(),
+            (BASE_DIR / "bin" / "pocketbase").is_file(),
+            (BASE_DIR / "bin" / "pocketbase.exe").is_file(),
+        )
+    )
+    if has_local_pb:
+        return "http://127.0.0.1:8090"
+    return ""
+
+
+def _probe_pb_health(upstream_url: str, timeout: float = 0.5) -> bool:
+    if not upstream_url:
+        return False
+    try:
+        req = urllib.request.Request(
+            f"{upstream_url.rstrip('/')}/api/health",
+            headers={"Accept": "application/json", "User-Agent": "PocketNode-Health"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(resp.read(4096).decode("utf-8", "replace"))
+            return int(data.get("code", 0)) == 200
+    except Exception:
+        return False
+
+
 class MobileServerHandler(SimpleHTTPRequestHandler):
     """Serve static assets strictly from public/, status APIs, and authenticated media vault."""
 
@@ -568,7 +647,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
         )
         is_html_doc = (
-            not path_only.startswith(("/media/", "/stream/", "/api/"))
+            not (path_only.startswith(("/media/", "/stream/", "/api/", "/pb/")) or path_only == "/pb")
             and (path_only in HTML_CLEAN_ROUTES or path_only.endswith(".html"))
         )
         if is_html_doc:
@@ -600,12 +679,39 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         self._send_cors_headers()
         super().end_headers()
 
-    def _redirect(self, location: str) -> None:
+    def _redirect(
+        self,
+        location: str,
+        extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
+    ) -> None:
         self.send_response(302)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
+            for k, v in items:
+                self.send_header(k, v)
         self.end_headers()
+
+    def _send_html(
+        self,
+        html_body: str,
+        status: int = 200,
+        extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
+    ) -> None:
+        body = html_body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
+            for k, v in items:
+                self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _send_json(
         self,
@@ -1099,6 +1205,320 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             status=201,
         )
 
+    def _extract_pb_proxy_admin(self) -> tuple[str | None, str, str]:
+        morsel = self._parse_cookies().get(AUTH_COOKIE)
+        if morsel and morsel.value:
+            user = verify_session_token(morsel.value)
+            if user:
+                return user, morsel.value, "cookie"
+
+        if self.command in {"GET", "HEAD"}:
+            query = parse_qs(urlparse(self.path).query)
+            query_token = query.get("token", [""])[0].strip()
+            if query_token:
+                user = verify_session_token(query_token)
+                if user:
+                    return user, query_token, "query"
+
+        auth_header = self.headers.get("Authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+            if token:
+                user = verify_session_token(token)
+                if user:
+                    return user, token, "bearer"
+
+        return None, "", ""
+
+    def _verify_pb_same_origin(self) -> bool:
+        sec_fetch = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if sec_fetch == "cross-site":
+            return False
+        origin = self.headers.get("Origin", "").strip()
+        if not origin:
+            return True
+        parsed_origin = urlparse(origin)
+        if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc:
+            return False
+        req_host = (
+            self.headers.get("X-Forwarded-Host", "").split(",")[0].strip()
+            or self.headers.get("Host", "").strip()
+        )
+        if req_host and parsed_origin.netloc.lower() == req_host.lower():
+            return True
+        return origin in CORS_ORIGINS
+
+    @staticmethod
+    def _rewrite_pb_location(location: str, upstream: str) -> str:
+        loc = str(location or "").strip()
+        if not loc:
+            return loc
+        clean_up = upstream.rstrip("/")
+        if clean_up and loc.startswith(clean_up):
+            rest = loc[len(clean_up):] or "/"
+            if rest.startswith(f"{PB_PROXY_PREFIX}/") or rest == PB_PROXY_PREFIX:
+                return rest
+            return f"{PB_PROXY_PREFIX}{rest if rest.startswith('/') else '/' + rest}"
+        if loc.startswith("/") and not loc.startswith("//"):
+            if loc == PB_PROXY_PREFIX or loc.startswith(f"{PB_PROXY_PREFIX}/"):
+                return loc
+            return f"{PB_PROXY_PREFIX}{loc}"
+        return loc
+
+    def _send_pb_unavailable(self, status: int, title: str, detail: str, is_page_nav: bool) -> None:
+        self.close_connection = True
+        if not is_page_nav:
+            self._send_json(
+                {"error": title, "detail": detail},
+                status=status,
+                extra_headers=[("Connection", "close")],
+            )
+            return
+        safe_title = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        safe_detail = detail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{safe_title} — PocketNode</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="login-center">
+  <div class="card auth-card auth-compact" style="max-width:460px">
+    <h1 class="auth-title" style="margin-bottom:8px">{safe_title}</h1>
+    <p class="home-sub" style="margin-bottom:18px">{safe_detail}</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a class="btn primary small" href="/pb/_/">Retry</a>
+      <a class="btn secondary small" href="/admin">Back to Admin Console</a>
+    </div>
+  </div>
+</body>
+</html>"""
+        self._send_html(html, status=status, extra_headers=[("Connection", "close")])
+
+    def _handle_pb_proxy(self) -> None:
+        parsed = urlparse(self.path)
+        route = parsed.path
+        is_root_alias = route in {PB_PROXY_PREFIX, f"{PB_PROXY_PREFIX}/", f"{PB_PROXY_PREFIX}/_"}
+        subpath = route[len(PB_PROXY_PREFIX):] or "/"
+        accept_hdr = self.headers.get("Accept", "").lower()
+        is_page_nav = self.command in {"GET", "HEAD"} and (
+            is_root_alias or subpath == "/_/" or ("text/html" in accept_hdr and not subpath.startswith("/api/"))
+        )
+
+        auth_user, token, source = self._extract_pb_proxy_admin()
+        if not auth_user:
+            self.close_connection = True
+            if is_page_nav:
+                self._redirect("/admin-login", extra_headers=[("Connection", "close")])
+            else:
+                self._send_json(
+                    {"error": "Authentication required"},
+                    status=401,
+                    extra_headers=[("Connection", "close")],
+                )
+            return
+        if user_role(auth_user) != "admin":
+            self.close_connection = True
+            if is_page_nav:
+                self._redirect("/vault", extra_headers=[("Connection", "close")])
+            else:
+                self._send_json(
+                    {"error": "Admin access required"},
+                    status=403,
+                    extra_headers=[("Connection", "close")],
+                )
+            return
+
+        if source == "query" and self.command == "GET":
+            filtered_qs = urlencode(
+                [
+                    (k, v)
+                    for k, vals in parse_qs(parsed.query, keep_blank_values=True).items()
+                    if k != "token"
+                    for v in vals
+                ]
+            )
+            target_route = f"{PB_PROXY_PREFIX}/_/" if is_root_alias else route
+            clean_loc = f"{target_route}?{filtered_qs}" if filtered_qs else target_route
+            self._redirect(clean_loc, extra_headers=self._auth_cookie_headers(token))
+            return
+
+        if is_root_alias and self.command in {"GET", "HEAD"}:
+            clean_loc = f"{PB_PROXY_PREFIX}/_/?{parsed.query}" if parsed.query else f"{PB_PROXY_PREFIX}/_/"
+            self._redirect(clean_loc)
+            return
+
+        if self.command in {"POST", "PUT", "PATCH", "DELETE"} and not self._verify_pb_same_origin():
+            self.close_connection = True
+            self._send_json(
+                {"error": "Cross-origin request blocked"},
+                status=403,
+                extra_headers=[("Connection", "close")],
+            )
+            return
+
+        upstream = _pb_upstream_url()
+        if not upstream:
+            self._send_pb_unavailable(
+                503,
+                "PocketBase is not configured",
+                "Set POCKETBASE_URL in your local .env (for example http://127.0.0.1:8090) and restart PocketNode.",
+                is_page_nav,
+            )
+            return
+
+        up = urlparse(upstream)
+        if up.scheme not in {"http", "https"} or not up.hostname:
+            self._send_pb_unavailable(500, "Invalid PocketBase URL", "Check POCKETBASE_URL in .env.", is_page_nav)
+            return
+
+        raw_cl = self.headers.get("Content-Length", "").strip()
+        req_body_len = 0
+        if raw_cl:
+            try:
+                req_body_len = int(raw_cl)
+            except ValueError:
+                self.close_connection = True
+                self._send_json(
+                    {"error": "Invalid Content-Length"},
+                    status=400,
+                    extra_headers=[("Connection", "close")],
+                )
+                return
+            if req_body_len < 0 or req_body_len > MAX_UPLOAD_BYTES:
+                self.close_connection = True
+                self._send_json(
+                    {"error": "Request body too large"},
+                    status=413,
+                    extra_headers=[("Connection", "close")],
+                )
+                return
+
+        up_host = up.hostname
+        up_port = up.port or (443 if up.scheme == "https" else 80)
+        up_base = up.path.rstrip("/")
+        target_path = f"{up_base}{subpath}" + (f"?{parsed.query}" if parsed.query else "")
+
+        conn_cls = http.client.HTTPSConnection if up.scheme == "https" else http.client.HTTPConnection
+        connect_timeout = 2.0 if up_host in {"127.0.0.1", "localhost", "::1"} else 5.0
+        conn = conn_cls(up_host, up_port, timeout=connect_timeout)
+        try:
+            conn.connect()
+            if conn.sock is not None:
+                conn.sock.settimeout(30.0)
+            conn.putrequest(self.command, target_path, skip_accept_encoding=True)
+            conn.putheader("Accept-Encoding", "identity")
+            for hdr_name, hdr_val in self.headers.items():
+                if hdr_name.lower() in PB_SKIP_REQ_HEADERS:
+                    continue
+                conn.putheader(hdr_name, hdr_val)
+            conn.endheaders()
+
+            remaining = req_body_len
+            while remaining > 0:
+                chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
+                if not chunk:
+                    break
+                conn.send(chunk)
+                remaining -= len(chunk)
+
+            resp = conn.getresponse()
+            resp_ct = resp.getheader("Content-Type") or ""
+            is_sse = "text/event-stream" in resp_ct.lower()
+            is_pb_html = (
+                self.command == "GET"
+                and resp.status == 200
+                and subpath in {"/_", "/_/", "/_/index.html"}
+                and "text/html" in resp_ct.lower()
+            )
+
+            if is_pb_html:
+                raw_html = resp.read(2 * 1024 * 1024)
+                text = raw_html.decode("utf-8", "replace")
+                text = (
+                    text.replace('href="/_/', f'href="{PB_PROXY_PREFIX}/_/')
+                    .replace('src="/_/', f'src="{PB_PROXY_PREFIX}/_/')
+                    .replace('content="/_/', f'content="{PB_PROXY_PREFIX}/_/')
+                )
+                body = text.encode("utf-8")
+                self.send_response(resp.status)
+                for hdr_name, hdr_val in resp.getheaders():
+                    low = hdr_name.lower()
+                    if low in PB_SKIP_RESP_HEADERS:
+                        continue
+                    if low == "location":
+                        hdr_val = self._rewrite_pb_location(hdr_val, upstream)
+                    self.send_header(hdr_name, hdr_val)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            no_body_status = resp.status in {204, 304} or (100 <= resp.status < 200)
+            upstream_cl = resp.getheader("Content-Length")
+            stream_close = is_sse or (upstream_cl is None and self.command != "HEAD" and not no_body_status)
+            if stream_close:
+                self.close_connection = True
+
+            self.send_response(resp.status)
+            for hdr_name, hdr_val in resp.getheaders():
+                low = hdr_name.lower()
+                if low in PB_SKIP_RESP_HEADERS:
+                    continue
+                if low == "location":
+                    hdr_val = self._rewrite_pb_location(hdr_val, upstream)
+                self.send_header(hdr_name, hdr_val)
+
+            if stream_close:
+                self.send_header("Connection", "close")
+            elif upstream_cl is not None and not no_body_status:
+                self.send_header("Content-Length", upstream_cl)
+
+            if is_sse:
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Accel-Buffering", "no")
+                try:
+                    if conn.sock is not None:
+                        conn.sock.settimeout(None)
+                    self.connection.settimeout(None)
+                except OSError:
+                    pass
+
+            self.end_headers()
+
+            if self.command == "HEAD" or no_body_status:
+                return
+
+            read_fn = resp.read1 if hasattr(resp, "read1") else resp.read
+            while True:
+                chunk = read_fn(8192)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                if stream_close:
+                    self.wfile.flush()
+        except (ConnectionError, BrokenPipeError):
+            pass
+        except (OSError, http.client.HTTPException, TimeoutError):
+            if not self.wfile.closed:
+                try:
+                    self._send_pb_unavailable(
+                        502,
+                        "PocketBase is unreachable",
+                        "Could not connect to the PocketBase server. Make sure PocketBase is running and POCKETBASE_URL is reachable.",
+                        is_page_nav,
+                    )
+                except Exception:
+                    pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Max-Age", "86400")
@@ -1107,6 +1527,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
     def do_HEAD(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == PB_PROXY_PREFIX or parsed.path.startswith(f"{PB_PROXY_PREFIX}/"):
+            self._handle_pb_proxy()
+            return
         if parsed.path.startswith("/media/"):
             if not self._is_authenticated():
                 self._send_text("Unauthorized", 401)
@@ -1124,6 +1547,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = parsed.path
         query = parse_qs(parsed.query)
+
+        if route == PB_PROXY_PREFIX or route.startswith(f"{PB_PROXY_PREFIX}/"):
+            self._handle_pb_proxy()
+            return
 
         if not self._check_api_rate_limit(route):
             return
@@ -1216,6 +1643,16 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "vault": summarize_media_vault(),
                         "vectors": VECTOR_DB.stats(),
                     },
+                    "pocketbase": (lambda pb_up: {
+                        "configured": bool(pb_up),
+                        "reachable": _probe_pb_health(pb_up) if pb_up else False,
+                        "active": getattr(VECTOR_DB, "backend", "sqlite") == "pocketbase"
+                        or getattr(USER_DB, "backend", "sqlite") == "pocketbase",
+                        "vector_backend": getattr(VECTOR_DB, "backend", "sqlite"),
+                        "auth_backend": getattr(USER_DB, "backend", "sqlite"),
+                        "url": sanitize_pb_url(pb_up) if pb_up else "",
+                        "proxy_path": f"{PB_PROXY_PREFIX}/_/",
+                    })(_pb_upstream_url()),
                     "users": USER_DB.list_users(),
                 },
                 extra_headers=self._csrf_bootstrap_headers() or None,
@@ -1436,6 +1873,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = parsed.path
         query = parse_qs(parsed.query)
+
+        if route == PB_PROXY_PREFIX or route.startswith(f"{PB_PROXY_PREFIX}/"):
+            self._handle_pb_proxy()
+            return
 
         if not self._check_api_rate_limit(route):
             return
@@ -1973,6 +2414,27 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         self._send_json({"error": "Not found"}, status=404)
+
+    def do_PUT(self) -> None:
+        route = urlparse(self.path).path
+        if route == PB_PROXY_PREFIX or route.startswith(f"{PB_PROXY_PREFIX}/"):
+            self._handle_pb_proxy()
+            return
+        self._send_json({"error": "Method not allowed"}, status=405)
+
+    def do_PATCH(self) -> None:
+        route = urlparse(self.path).path
+        if route == PB_PROXY_PREFIX or route.startswith(f"{PB_PROXY_PREFIX}/"):
+            self._handle_pb_proxy()
+            return
+        self._send_json({"error": "Method not allowed"}, status=405)
+
+    def do_DELETE(self) -> None:
+        route = urlparse(self.path).path
+        if route == PB_PROXY_PREFIX or route.startswith(f"{PB_PROXY_PREFIX}/"):
+            self._handle_pb_proxy()
+            return
+        self._send_json({"error": "Method not allowed"}, status=405)
 
 
 class SecureThreadingHTTPServer(ThreadingHTTPServer):

@@ -59,6 +59,10 @@ const els = {
   accountSearch: document.getElementById("account-search"),
   deskBtn: document.getElementById("adm-desk-btn"),
   deskFsBtn: document.getElementById("adm-fs-btn"),
+  pbNav: document.getElementById("adm-pb-nav"),
+  pbTopBtn: document.getElementById("adm-pb-top-btn"),
+  pbOpenBtn: document.getElementById("adm-pb-open-btn"),
+  pbState: document.getElementById("adm-pb-state"),
 };
 
 let pendingDeleteUsername = null;
@@ -67,6 +71,7 @@ let monitorInFlight = false;
 let lastPublishLink = "";
 let lastPublishGistId = "";
 let lastFrontendBase = "";
+let latestPocketbaseInfo = null;
 
 const PAGE_TITLES = {
   overview: "Dashboard",
@@ -403,6 +408,27 @@ async function loadAdminOverview({ silent = false } = {}) {
       els.autoBadge.textContent = autoPushOn || gistOn ? "Automation: Active" : "Automation: Local";
       els.autoBadge.classList.toggle("online", autoPushOn || gistOn);
     }
+    const pb = data.pocketbase || {};
+    latestPocketbaseInfo = pb;
+    const pbHref = PocketAPI.pocketbaseUrl(pb.proxy_path || "/pb/_/");
+    [els.pbNav, els.pbTopBtn, els.pbOpenBtn].forEach((link) => {
+      if (!link) return;
+      link.href = pbHref;
+      link.title = pb.url ? `Open PocketBase Admin UI (${pb.url})` : "Open PocketBase Admin UI";
+    });
+    if (els.pbState) {
+      if (pb.reachable) {
+        const parts = [];
+        if (pb.auth_backend === "pocketbase") parts.push("Auth");
+        if (pb.vector_backend === "pocketbase") parts.push("Vector");
+        els.pbState.textContent = `Online · ${parts.length ? parts.join(" + ") : "Ready"}`;
+      } else if (pb.configured) {
+        els.pbState.textContent = "Offline · SQLite fallback";
+      } else {
+        els.pbState.textContent = "SQLite · Not configured";
+      }
+      els.pbState.title = pb.url || "Set POCKETBASE_URL in .env to enable PocketBase";
+    }
     if (els.updatedAt) {
       const now = new Date();
       els.updatedAt.textContent = `Updated ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
@@ -444,6 +470,21 @@ async function loadAdminOverview({ silent = false } = {}) {
 }
 
 els.refreshBtn.addEventListener("click", () => loadAdminOverview());
+
+[els.pbNav, els.pbTopBtn, els.pbOpenBtn].forEach((link) => {
+  if (!link) return;
+  link.addEventListener("click", (event) => {
+    if (latestPocketbaseInfo && !latestPocketbaseInfo.configured) {
+      event.preventDefault();
+      showToast("PocketBase is not configured — set POCKETBASE_URL in .env", "error");
+      return;
+    }
+    link.href = PocketAPI.pocketbaseUrl(
+      (latestPocketbaseInfo && latestPocketbaseInfo.proxy_path) || "/pb/_/"
+    );
+    if (window.matchMedia("(max-width: 920px)").matches) closeSidebar();
+  });
+});
 
 if (els.menuBtn) els.menuBtn.addEventListener("click", openSidebar);
 if (els.sidebarClose) els.sidebarClose.addEventListener("click", closeSidebar);

@@ -364,6 +364,18 @@
     return getBackendUrl() ? url.href : `${url.pathname}${url.search}`;
   }
 
+  function pocketbaseUrl(subpath = "/pb/_/") {
+    const clean = subpath.startsWith("/") ? subpath : `/${subpath}`;
+    const base = getBackendUrl();
+    if (!base) return clean;
+    const url = new URL(clean, base);
+    const token = getToken();
+    if (token && !url.searchParams.has("token")) {
+      url.searchParams.set("token", token);
+    }
+    return url.href;
+  }
+
   function getCsrfToken() {
     const raw = document.cookie || "";
     for (const part of raw.split(";")) {
@@ -593,6 +605,7 @@
     apiUrl,
     mediaUrl,
     transcodeUrl,
+    pocketbaseUrl,
     apiFetch,
     uploadBatch,
     promptInstall,
