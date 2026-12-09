@@ -29,6 +29,8 @@ const state = {
   pendingDelete: null,
   activePlayer: null,
   capabilities: { ffmpeg: false },
+  hasLoadedOnce: false,
+  loadSeq: 0,
 };
 
 const els = {
@@ -43,6 +45,7 @@ const els = {
   storagePill: document.getElementById("storage-pill"),
   storagePct: document.getElementById("storage-pct"),
   storageBar: document.getElementById("storage-bar"),
+  storageCard: document.querySelector(".storage-card"),
   breadcrumbs: document.getElementById("breadcrumbs"),
   mediaGrid: document.getElementById("media-grid"),
   emptyState: document.getElementById("empty-state"),
@@ -178,10 +181,57 @@ function applyViewMode() {
   els.viewListBtn.classList.toggle("active", isList);
 }
 
+function renderVaultSkeletons(count = 8) {
+  if (els.emptyState) els.emptyState.hidden = true;
+  if (!state.hasLoadedOnce && els.storageCard) {
+    els.storageCard.classList.add("is-loading");
+  }
+  if (!state.hasLoadedOnce && els.quickAccess && els.quickFolders && !state.dir) {
+    els.quickAccess.hidden = false;
+    els.quickFolders.innerHTML = "";
+    if (els.quickAccessCount) els.quickAccessCount.textContent = "";
+    for (let i = 0; i < 3; i += 1) {
+      const chip = document.createElement("div");
+      chip.className = "quick-folder pn-skel-card";
+      chip.setAttribute("aria-hidden", "true");
+      chip.innerHTML = `
+        <div class="quick-folder-top">
+          <span class="quick-folder-icon pn-skel" style="border-radius:8px;width:24px;height:24px;"></span>
+        </div>
+        <span class="pn-skel pn-skel-line w-75"></span>
+        <span class="pn-skel pn-skel-line sm w-45"></span>
+      `;
+      els.quickFolders.appendChild(chip);
+    }
+  }
+  if (!els.mediaGrid) return;
+  els.mediaGrid.innerHTML = "";
+  for (let i = 0; i < count; i += 1) {
+    const card = document.createElement("article");
+    card.className = "card media-card pn-skel-card";
+    card.setAttribute("aria-hidden", "true");
+    card.innerHTML = `
+      <div class="media-thumb pn-skel"></div>
+      <div class="media-meta">
+        <span class="pn-skel pn-skel-line ${i % 2 === 0 ? "w-75" : "w-60"}"></span>
+        <span class="pn-skel pn-skel-line sm w-45"></span>
+      </div>
+      <div class="media-actions">
+        <span class="pn-skel pn-skel-btn"></span>
+        <span class="pn-skel pn-skel-btn"></span>
+      </div>
+    `;
+    els.mediaGrid.appendChild(card);
+  }
+}
+
 async function loadDirectory() {
+  const seq = ++state.loadSeq;
+  renderVaultSkeletons(8);
   const params = new URLSearchParams({ dir: state.dir, kind: state.kind });
   try {
     const res = await PocketAPI.apiFetch(`/api/media?${params.toString()}`);
+    if (seq !== state.loadSeq) return;
     if (res.status === 401) {
       PocketAPI.clearToken();
       window.location.replace("/login.html");
@@ -193,12 +243,15 @@ async function loadDirectory() {
       return;
     }
     const data = await res.json();
+    if (seq !== state.loadSeq) return;
     if (!res.ok) {
       if (res.status === 404 && state.dir) {
         setDir("");
         await loadDirectory();
         return;
       }
+      els.mediaGrid.innerHTML = "";
+      if (els.quickAccess) els.quickAccess.hidden = true;
       showToast(data.error || "Failed to load folder", "error");
       return;
     }
@@ -208,6 +261,7 @@ async function loadDirectory() {
     state.folders = data.folders || [];
     state.files = data.files || [];
     state.capabilities = data.capabilities || { ffmpeg: false };
+    state.hasLoadedOnce = true;
 
     const counts = data.counts || {};
     for (const key of ["all", "video", "image", "audio", "file"]) {
@@ -240,7 +294,15 @@ async function loadDirectory() {
     renderBreadcrumbs(data.dir);
     renderFilteredGrid();
   } catch {
-    showToast("Connection error while loading folder", "error");
+    if (seq === state.loadSeq) {
+      els.mediaGrid.innerHTML = "";
+      if (els.quickAccess) els.quickAccess.hidden = true;
+      showToast("Connection error while loading folder", "error");
+    }
+  } finally {
+    if (seq === state.loadSeq && els.storageCard) {
+      els.storageCard.classList.remove("is-loading");
+    }
   }
 }
 
@@ -782,45 +844,5 @@ document.addEventListener("keydown", (e) => {
 
 els.sortSelect.value = state.sort;
 applyViewMode();
-
-// Show skeleton loading state during directory load
-const originalLoadDirectory = loadDirectory;
-loadDirectory = async function () {
-  // Add skeleton classes to media grid items during loading
-  if (els.mediaGrid) {
-    els.mediaGrid.classList.add('skeleton');
-    // Add placeholder to empty state
-    if (els.emptyState) els.emptyState.classList.add('placeholder-card');
-  }
-  try {
-    return await originalLoadDirectory();
-  } finally {
-    // Remove skeleton classes after loading completes
-    if (els.mediaGrid) els.mediaGrid.classList.remove('skeleton');
-    if (els.emptyState) els.emptyState.classList.remove('placeholder-card');
-  }
-};
-
-// Add skeleton CSS to media cards during API fetch
-const originalFetch = window.PocketAPI.apiFetch;
-window.PocketAPI.apiFetch = function (path, opts) {
-  // Add skeleton class to media grid during fetch
-  if (els.mediaGrid) els.mediaGrid.classList.add('skeleton');
-  return originalFetch.call(this, path, opts).finally(() => {
-    if (els.mediaGrid) els.mediaGrid.classList.remove('skeleton');
-  });
-};
-
-// Restore ensureBackendReady behavior to hide loading after status checks
-const originalEnsure = PocketAPI.ensureBackendReady;
-PocketAPI.ensureBackendReady = function (force) {
-  if (els.mediaGrid) els.mediaGrid.classList.add('skeleton');
-  return originalEnsure.call(this, force).finally(() => {
-    if (els.mediaGrid) els.mediaGrid.classList.remove('skeleton');
-  });
-};
-// -----------------------------------------------------------
-
-els.sortSelect.value = state.sort;
-applyViewMode();
+renderVaultSkeletons(8);
 PocketAPI.ensureBackendReady(false).then(() => loadDirectory());
