@@ -532,7 +532,7 @@ def stream_tunnel_output(
             print(f"[Tunnel:{provider}] {line.rstrip()}", flush=True)
 
 
-def resolve_pocketbase_spec() -> tuple[str, list[str], Path, int] | None:
+def resolve_pocketbase_spec() -> tuple[str, list[str], Path, int, str] | None:
     """Return (pb_bin, serve_cmd, data_dir, port) if local PocketBase should be managed."""
     pb_url = os.environ.get("POCKETBASE_URL", "").strip()
     parsed = urlparse(pb_url) if pb_url else None
@@ -570,10 +570,11 @@ def resolve_pocketbase_spec() -> tuple[str, list[str], Path, int] | None:
         return None
 
     pb_port = parsed.port if parsed and parsed.port else 8090
+    listen_host = os.environ.get("POCKETBASE_HOST", "127.0.0.1").strip() or "127.0.0.1"
     data_dir = Path(os.environ.get("POCKETBASE_DATA_DIR", str(BASE_DIR / "pb_data"))).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [pb_bin, "serve", f"--http=127.0.0.1:{pb_port}", f"--dir={data_dir}"]
-    return pb_bin, cmd, data_dir, pb_port
+    cmd = [pb_bin, "serve", f"--http={listen_host}:{pb_port}", f"--dir={data_dir}"]
+    return pb_bin, cmd, data_dir, pb_port, listen_host
 
 
 def _sync_pocketbase_superuser(pb_bin: str, data_dir: Path) -> None:
@@ -643,9 +644,9 @@ def main() -> None:
     def spawn_pocketbase() -> subprocess.Popen | None:
         if pb_spec is None:
             return None
-        pb_bin, cmd, data_dir, pb_port = pb_spec
+        pb_bin, cmd, data_dir, pb_port, listen_host = pb_spec
         _sync_pocketbase_superuser(pb_bin, data_dir)
-        print(f"[PocketBase] Starting local DB -> http://127.0.0.1:{pb_port} ...", flush=True)
+        print(f"[PocketBase] Starting local DB -> http://{listen_host}:{pb_port} ...", flush=True)
         proc = subprocess.Popen(cmd, cwd=str(BASE_DIR))
         _wait_for_local_port(pb_port)
         return proc
