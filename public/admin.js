@@ -69,10 +69,36 @@ const els = {
 let pendingDeleteUsername = null;
 let monitorTimer = null;
 let monitorInFlight = false;
+let hasLoadedOverview = false;
 let lastPublishLink = "";
 let lastPublishGistId = "";
 let lastFrontendBase = "";
 let latestPocketbaseInfo = null;
+
+function renderUserSkeletons(count = 4) {
+  if (!els.userList) return;
+  els.userList.innerHTML = "";
+  if (els.usersEmpty) els.usersEmpty.hidden = true;
+  for (let i = 0; i < count; i += 1) {
+    const row = document.createElement("div");
+    row.className = "admin-user-row pn-skel-row";
+    row.setAttribute("aria-hidden", "true");
+    row.innerHTML = `
+      <div class="admin-user-info">
+        <div class="admin-user-top">
+          <span class="pn-skel pn-skel-line ${i % 2 === 0 ? "w-40" : "w-55"}"></span>
+          <span class="pn-skel pn-skel-pill"></span>
+        </div>
+        <span class="pn-skel pn-skel-line sm w-75"></span>
+      </div>
+      <div class="admin-user-actions">
+        <span class="pn-skel pn-skel-btn"></span>
+        <span class="pn-skel pn-skel-btn"></span>
+      </div>
+    `;
+    els.userList.appendChild(row);
+  }
+}
 
 const PAGE_TITLES = {
   overview: "Dashboard",
@@ -465,15 +491,20 @@ async function loadAdminOverview({ silent = false } = {}) {
     }
 
     renderUsers(data);
+    hasLoadedOverview = true;
   } catch {
     if (els.liveBadge) {
       els.liveBadge.textContent = "Reconnecting…";
       els.liveBadge.classList.remove("online");
     }
+    if (!hasLoadedOverview && els.userList) {
+      els.userList.innerHTML = "";
+    }
     if (!silent) {
       showToast("Connection error while loading admin console", "error");
     }
   } finally {
+    document.body.classList.remove("is-admin-loading");
     monitorInFlight = false;
   }
 }
@@ -723,6 +754,8 @@ document.addEventListener("visibilitychange", () => {
     loadAdminOverview({ silent: true });
   }
 });
+
+renderUserSkeletons(4);
 
 PocketAPI.ensureBackendReady(false).then(async () => {
   await loadAdminOverview();

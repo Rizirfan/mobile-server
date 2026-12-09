@@ -12,6 +12,8 @@ const state = {
   renamingPath: null,
   pendingDelete: null,
   uploadController: null,
+  hasLoadedOnce: false,
+  loadSeq: 0,
 };
 
 const els = {
@@ -42,6 +44,7 @@ const els = {
   storagePct: document.getElementById("fs-storage-pct"),
   storageBar: document.getElementById("fs-storage-bar"),
   storagePill: document.getElementById("fs-storage-pill"),
+  storageCard: document.querySelector(".storage-card"),
   rootPath: document.getElementById("fs-root-path"),
   logoutBtn: document.getElementById("admin-logout"),
   editorModal: document.getElementById("fs-editor-modal"),
@@ -321,10 +324,41 @@ function renderFilteredList() {
   }
 }
 
+function renderRootSkeletons(count = 6) {
+  if (!els.list) return;
+  els.list.innerHTML = "";
+  if (els.empty) els.empty.hidden = true;
+  if (!state.hasLoadedOnce && els.storageCard) {
+    els.storageCard.classList.add("is-loading");
+  }
+  for (let i = 0; i < count; i += 1) {
+    const row = document.createElement("article");
+    row.className = "card fs-explorer-card pn-skel-card";
+    row.setAttribute("aria-hidden", "true");
+    row.innerHTML = `
+      <div class="fs-card-main static">
+        <span class="fs-card-icon pn-skel"></span>
+        <div class="fs-card-meta">
+          <span class="pn-skel pn-skel-line ${i % 2 === 0 ? "w-60" : "w-75"}"></span>
+          <span class="pn-skel pn-skel-line sm w-40"></span>
+        </div>
+      </div>
+      <div class="fs-card-actions">
+        <span class="pn-skel pn-skel-btn"></span>
+        <span class="pn-skel pn-skel-btn"></span>
+      </div>
+    `;
+    els.list.appendChild(row);
+  }
+}
+
 async function loadRootDirectory() {
+  const seq = ++state.loadSeq;
+  renderRootSkeletons(6);
   const params = new URLSearchParams({ scope: state.scope, dir: state.dir });
   try {
     const res = await PocketAPI.apiFetch(`/api/admin/fs/list?${params.toString()}`);
+    if (seq !== state.loadSeq) return;
     if (res.status === 401) {
       PocketAPI.clearToken();
       window.location.replace("/admin-login.html");
@@ -340,12 +374,14 @@ async function loadRootDirectory() {
       return;
     }
     const data = await res.json();
+    if (seq !== state.loadSeq) return;
     if (!res.ok) {
       if (res.status === 404 && state.dir) {
         state.dir = "";
         await loadRootDirectory();
         return;
       }
+      els.list.innerHTML = "";
       showToast(data.error || "Cannot load root folder", "error");
       return;
     }
@@ -353,6 +389,7 @@ async function loadRootDirectory() {
     state.root = data.root || "";
     state.folders = data.folders || [];
     state.files = data.files || [];
+    state.hasLoadedOnce = true;
 
     const stg = data.storage || {};
     const usedPct = stg.total_bytes
@@ -368,7 +405,14 @@ async function loadRootDirectory() {
     renderBreadcrumbs(data.dir);
     renderFilteredList();
   } catch {
-    showToast("Connection error while loading root folder", "error");
+    if (seq === state.loadSeq) {
+      els.list.innerHTML = "";
+      showToast("Connection error while loading root folder", "error");
+    }
+  } finally {
+    if (seq === state.loadSeq && els.storageCard) {
+      els.storageCard.classList.remove("is-loading");
+    }
   }
 }
 
@@ -722,4 +766,5 @@ document.addEventListener("keydown", (e) => {
 els.sortSelect.value = state.sort;
 syncScopeButtons();
 applyViewMode();
+renderRootSkeletons(6);
 PocketAPI.ensureBackendReady(false).then(() => loadRootDirectory());
