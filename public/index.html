@@ -13,6 +13,237 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <title>PocketNode</title>
   <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .home-stage {
+      min-height: calc(100vh - 84px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px 40px;
+    }
+
+    .home-pleasant {
+      width: 100%;
+      max-width: 720px;
+      padding: 0;
+    }
+
+    .home-welcome-card {
+      position: relative;
+      overflow: hidden;
+      gap: 24px;
+      padding: 36px 32px 30px;
+      animation: pnFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    /* Animated top progress bar while probing server */
+    .home-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: rgba(37, 99, 235, 0.08);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .home-welcome-card.is-checking .home-progress {
+      opacity: 1;
+    }
+
+    .home-progress::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 42%;
+      background: linear-gradient(90deg, transparent, #2563eb, #60a5fa, transparent);
+      animation: pnSlideBar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .home-emblem {
+      position: relative;
+      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+    }
+
+    .home-welcome-card.is-checking .home-emblem::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+      border-radius: 24px;
+      border: 2px solid rgba(37, 99, 235, 0.35);
+      animation: pnPulseRing 1.5s ease-out infinite;
+    }
+
+    .home-hero-title {
+      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+    }
+
+    .home-hero-sub {
+      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+    }
+
+    .portal-grid {
+      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+    }
+
+    .portal-card {
+      position: relative;
+      cursor: pointer;
+    }
+
+    .portal-card.is-loading {
+      pointer-events: none;
+      opacity: 0.82;
+      border-color: var(--accent-border);
+    }
+
+    .portal-arrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: transform 0.18s ease, color 0.18s ease;
+    }
+
+    .portal-card:hover .portal-arrow {
+      transform: translateX(3px);
+    }
+
+    .portal-card.is-loading .portal-arrow {
+      transform: none;
+    }
+
+    .pn-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(37, 99, 235, 0.25);
+      border-top-color: var(--accent, #2563eb);
+      border-radius: 50%;
+      animation: pnSpin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    .home-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 22px;
+      animation: pnFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+    }
+
+    .home-status-spinner {
+      display: none;
+    }
+
+    .home-welcome-card.is-checking .home-status-spinner {
+      display: inline-block;
+    }
+
+    .home-footer-links {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .home-footer-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+
+    .home-footer-links a:hover {
+      color: var(--accent-text);
+    }
+
+    .badge.is-checking .dot {
+      background: var(--accent, #2563eb);
+      animation: pnDotPulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes pnFadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes pnSlideBar {
+      0% {
+        transform: translateX(-110%);
+      }
+      100% {
+        transform: translateX(250%);
+      }
+    }
+
+    @keyframes pnPulseRing {
+      0% {
+        opacity: 0.8;
+        transform: scale(0.96);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(1.16);
+      }
+    }
+
+    @keyframes pnDotPulse {
+      0%, 100% {
+        opacity: 0.35;
+        transform: scale(0.85);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.15);
+      }
+    }
+
+    @keyframes pnSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .home-stage {
+        align-items: flex-start;
+        padding: 14px 12px 32px;
+      }
+
+      .home-welcome-card {
+        padding: 26px 18px 22px;
+        gap: 20px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .home-welcome-card,
+      .home-emblem,
+      .home-hero-title,
+      .home-hero-sub,
+      .portal-grid,
+      .home-status-row,
+      .home-progress::after,
+      .home-welcome-card.is-checking .home-emblem::after,
+      .badge.is-checking .dot,
+      .pn-spinner {
+        animation: none !important;
+      }
+    }
+  </style>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -28,81 +259,116 @@
       </div>
 
       <div class="topbar-actions">
+        <a class="btn secondary small" href="/admin-guide.html">Guide</a>
         <button class="btn secondary small" id="pwa-install-btn" data-pwa-install type="button" hidden>Install App</button>
-        <span class="badge" id="status-badge" aria-live="polite">
+        <span class="badge is-checking" id="status-badge" aria-live="polite">
           <span class="dot" id="status-dot"></span>
-          <span id="status-text">Checking</span>
+          <span id="status-text">Connecting</span>
         </span>
       </div>
     </header>
   </div>
 
-  <main class="container home-pleasant" id="main-content">
-    <section class="card home-welcome-card">
-      <div class="home-hero">
-        <div class="home-emblem" aria-hidden="true">
-          <img src="/icons/icon.svg" alt="" width="72" height="72" />
-        </div>
-        <h1 class="home-hero-title">PocketNode</h1>
-        <p class="home-hero-sub">Media, photos, and files from your phone.</p>
-      </div>
+  <main class="home-stage" id="main-content">
+    <div class="container home-pleasant">
+      <section class="card home-welcome-card is-checking" id="home-card">
+        <div class="home-progress" aria-hidden="true"></div>
 
-      <div class="portal-grid">
-        <button class="btn primary" type="button" aria-label="Open User Vault">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
-            <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
-          </svg>
-          <span>User Vault</span>
-        </button>
-
-        <button class="btn primary" type="button" aria-label="Open Admin Console">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M24 6l14 6v10 c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
-            <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
-          </svg>
-          <span>Admin Console</span>
-        </button>
-      </div>
-
-      <p class="home-status-note" id="home-status-note" aria-live="polite">Checking connection…</p>
-
-      <div class="connect-panel" id="connect-panel" hidden>
-        <div class="connect-head">
-          <span class="connect-title" id="connect-title">Connect to a server</span>
-          <button class="inline-link-btn" id="connect-toggle" type="button" hidden>Change server</button>
-        </div>
-        <form class="connect-form" id="connect-form">
-          <label class="connect-label" for="connect-input">Server address or code</label>
-          <input
-            class="input connect-input"
-            id="connect-input"
-            type="text"
-            inputmode="url"
-            placeholder="Server URL or code"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          />
-          <div class="connect-actions">
-            <button class="btn primary small" id="connect-submit" type="submit">Connect</button>
-            <button class="btn secondary small" id="connect-cancel" type="button" hidden>Cancel</button>
+        <div class="home-hero">
+          <div class="home-emblem" aria-hidden="true">
+            <img src="/icons/icon.svg" alt="" width="72" height="72" />
           </div>
-          <p class="connect-note" id="connect-note" aria-live="polite">Paste server address or link.</p>
-        </form>
-      </div>
-    </section>
+          <h1 class="home-hero-title">PocketNode</h1>
+          <p class="home-hero-sub">Stream movies, browse photos, and manage files straight from your phone.</p>
+        </div>
+
+        <div class="portal-grid">
+          <a class="portal-card portal-user" href="/vault.html" data-portal-link>
+            <div class="portal-icon user" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
+                <path d="M6 13a4 4 0 0 1 4-4h9.5l3.5 4H38a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V13z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+                <path d="M6 19h36" stroke="currentColor" stroke-width="1.8" stroke-opacity="0.45"></path>
+              </svg>
+            </div>
+            <div class="portal-copy">
+              <strong>User Vault</strong>
+              <span>Movies, photos, audio &amp; files</span>
+            </div>
+            <span class="portal-arrow" aria-hidden="true">Open Vault →</span>
+          </a>
+
+          <a class="portal-card portal-admin" href="/admin-login.html" data-portal-link>
+            <div class="portal-icon admin" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 48 48" fill="none">
+                <path d="M24 6l14 6v10c0 9-6 16.8-14 20-8-3.2-14-11-14-20V12l14-6z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path>
+                <path d="M18.5 24.5l3.8 3.8 7.5-7.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </div>
+            <div class="portal-copy">
+              <strong>Admin Console</strong>
+              <span>Server, accounts &amp; root files</span>
+            </div>
+            <span class="portal-arrow" aria-hidden="true">Sign in →</span>
+          </a>
+        </div>
+
+        <div class="home-status-row">
+          <span class="pn-spinner home-status-spinner" aria-hidden="true"></span>
+          <p class="home-status-note" id="home-status-note" aria-live="polite">Connecting to your server…</p>
+        </div>
+
+        <div class="connect-panel" id="connect-panel" hidden>
+          <div class="connect-head">
+            <span class="connect-title" id="connect-title">Connect to a server</span>
+            <button class="inline-link-btn" id="connect-toggle" type="button" hidden>Change server</button>
+          </div>
+          <form class="connect-form" id="connect-form">
+            <label class="connect-label" for="connect-input">Server address or code</label>
+            <input
+              class="input connect-input"
+              id="connect-input"
+              type="text"
+              inputmode="url"
+              placeholder="Server URL or code"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <div class="connect-actions">
+              <button class="btn primary small" id="connect-submit" type="submit">Connect</button>
+              <button class="btn secondary small" id="connect-cancel" type="button" hidden>Cancel</button>
+            </div>
+            <p class="connect-note" id="connect-note" aria-live="polite">Paste server address, link, or Gist code.</p>
+          </form>
+        </div>
+
+        <div class="home-footer-links">
+          <a href="/admin-guide.html">Offline Admin Guide</a>
+          <span aria-hidden="true">·</span>
+          <a href="/login.html">User Sign In</a>
+        </div>
+      </section>
+    </div>
   </main>
 
   <script src="/config.js"></script>
   <script src="/api.js"></script>
   <script>
+    const homeCard = document.getElementById("home-card");
     const statusNote = document.getElementById("home-status-note");
+    const badge = document.getElementById("status-badge");
+    const statusText = document.getElementById("status-text");
+    const dot = document.getElementById("status-dot");
     let pollTimer = null;
 
     function schedulePoll(ms) {
       clearTimeout(pollTimer);
       pollTimer = setTimeout(refreshStatus, ms);
+    }
+
+    function setCheckingVisual(active) {
+      if (homeCard) homeCard.classList.toggle("is-checking", active);
+      if (badge) badge.classList.toggle("is-checking", active);
     }
 
     async function fetchServerStatus() {
@@ -119,25 +385,26 @@
     }
 
     async function refreshStatus() {
-      const badge = document.getElementById("status-badge");
-      const statusText = document.getElementById("status-text");
-      const dot = document.getElementById("status-dot");
-
       try {
         await PocketAPI.ensureBackendReady(false);
         await fetchServerStatus();
+        setCheckingVisual(false);
         badge.classList.add("online");
         dot.classList.add("online");
         statusText.textContent = "Online";
-        statusNote.textContent = "Server online.";
+        const activeBackend = PocketAPI.getBackendUrl();
+        statusNote.textContent = activeBackend
+          ? `Connected to ${activeBackend.replace(/^https?:\/\//, "")}`
+          : "Local server online (Same-origin).";
         schedulePoll(10000);
       } catch {
+        setCheckingVisual(false);
         badge.classList.remove("online");
         dot.classList.remove("online");
         statusText.textContent = "Offline";
         statusNote.textContent = PocketAPI.getBackendUrl()
-          ? "Server offline."
-          : "No server connected.";
+          ? "Server is offline. Retrying automatically…"
+          : "No server connected yet.";
         schedulePoll(5000);
       }
     }
@@ -204,6 +471,7 @@
         connectSubmit.disabled = true;
         connectSubmit.textContent = "Connecting…";
         connectNote.textContent = "Checking the server…";
+        setCheckingVisual(true);
         try {
           PocketAPI.applyConnectionInput(raw);
           const resolved = await PocketAPI.ensureBackendReady(true);
@@ -223,6 +491,7 @@
         } catch (err) {
           connectNote.textContent = err.message || "Could not connect. Check the address and try again.";
         } finally {
+          setCheckingVisual(false);
           connectSubmit.disabled = false;
           connectSubmit.textContent = "Connect";
         }
@@ -236,29 +505,40 @@
       });
     }
 
-    refreshStatus();
-    initConnectPanel();
+    // Smooth loading animation when opening User Vault or Admin Console
+    function resetPortalCards() {
+      document.querySelectorAll("[data-portal-link]").forEach((card) => {
+        card.classList.remove("is-loading");
+        const arrow = card.querySelector(".portal-arrow");
+        if (arrow && arrow.dataset.defaultLabel) {
+          arrow.textContent = arrow.dataset.defaultLabel;
+        }
+      });
+    }
 
-    // Open / Sign in button click handlers
-    document.querySelectorAll('.portal-grid .btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const portal = btn.querySelector('span').textContent.includes('Admin')
-          ? '/admin-login.html'
-          : '/vault.html';
+    document.querySelectorAll("[data-portal-link]").forEach((card) => {
+      const arrow = card.querySelector(".portal-arrow");
+      if (arrow) arrow.dataset.defaultLabel = arrow.textContent;
 
-        // Show loading state
-        const span = btn.querySelector('span');
-        span.textContent = 'Connecting…';
-        btn.disabled = true;
-        btn.style.opacity = '0.7';
-        btn.style.cursor = 'wait';
-
-        // Navigate after a brief delay so the loading state is visible
+      card.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        if (card.classList.contains("is-loading")) return;
+        card.classList.add("is-loading");
+        if (arrow) {
+          arrow.innerHTML = '<span class="pn-spinner" aria-hidden="true"></span><span>Opening…</span>';
+        }
+        const href = card.getAttribute("href");
         setTimeout(() => {
-          window.location.href = portal;
-        }, 800);
+          window.location.href = href;
+        }, 180);
       });
     });
+
+    window.addEventListener("pageshow", resetPortalCards);
+
+    refreshStatus();
+    initConnectPanel();
   </script>
 </body>
 </html>
