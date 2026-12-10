@@ -670,18 +670,28 @@
     };
   }
 
+  /* Remembers the library scroll position across track changes (selecting a
+     track rebuilds the player through options.onSelect). */
+  let audioLibraryScrollTop = 0;
+
   function createAudioPlayer(container, file, options = {}) {
     const track = parseTrackName(file.name);
     const album = folderLabel(file.path);
 
+    const playlist = Array.isArray(options.playlist) ? options.playlist.filter((f) => f && f.path) : [];
+    const showLibrary = playlist.length > 1;
+
     const root = el("div", "audio-player");
     root.tabIndex = 0;
+    if (!showLibrary) root.classList.add("audio-player--solo");
 
     const audio = document.createElement("audio");
     audio.preload = "metadata";
 
-    /* Artwork ------------------------------------------------- */
-    const hero = el("div", "audio-hero");
+    /* ---- Now playing ---------------------------------------- */
+    const now = el("section", "audio-now");
+
+    const head = el("div", "audio-head");
     const art = el("div", "audio-art");
     art.setAttribute("aria-hidden", "true");
     if (file.artUrl) {
@@ -690,22 +700,26 @@
       img.alt = "";
       art.appendChild(img);
     } else {
-      art.innerHTML = `${icon("music", 44)}<span class="audio-art-eq"><span></span><span></span><span></span><span></span></span>`;
+      art.innerHTML = `${icon("music", 24)}<span class="audio-art-eq"><span></span><span></span><span></span><span></span></span>`;
     }
-    hero.appendChild(art);
 
-    /* Song info ---------------------------------------------- */
-    const info = el("div", "audio-info");
+    const meta = el("div", "audio-meta");
     const titleEl = el("strong", "audio-title");
     titleEl.textContent = track.title || file.name;
     titleEl.title = file.name;
     const subRow = el("div", "audio-sub");
     const artistEl = el("span", "audio-artist");
     artistEl.textContent = track.artist || "Unknown artist";
-    const chip = el("span", "audio-chip");
-    chip.textContent = album || fileExtensionLabel(file.name);
-    subRow.append(artistEl, chip);
-    info.append(titleEl, subRow);
+    subRow.appendChild(artistEl);
+    if (album) {
+      const dot = el("span", "audio-dot");
+      dot.textContent = "\u00b7";
+      const albumEl = el("span", "audio-album");
+      albumEl.textContent = album;
+      subRow.append(dot, albumEl);
+    }
+    meta.append(titleEl, subRow);
+    head.append(art, meta);
 
     /* Feedback / errors -------------------------------------- */
     const hintEl = el("div", "player-seek-hint audio-hint");
@@ -713,85 +727,103 @@
     const errorOverlay = el("div", "player-error");
     errorOverlay.hidden = true;
 
-    /* Controls ----------------------------------------------- */
-    const controls = el("div", "audio-controls");
+    /* Progress ----------------------------------------------- */
+    const progress = el("div", "audio-progress");
     const seekUI = buildSeekBar();
-
     const times = el("div", "audio-times");
     const timeEl = el("span", "player-time");
     timeEl.textContent = "0:00 / 0:00";
     times.append(timeEl);
+    progress.append(seekUI.seekWrap, times);
 
+    /* Transport ---------------------------------------------- */
     const transport = el("div", "audio-transport");
     const backBtn = makeBtn("player-btn", "Back 10 seconds", icon("back10", 20), "Back 10s (J / Left)");
-    const playBtn = makeBtn("player-btn audio-play", "Play", icon("play", 28));
-    playBtn.dataset.iconSize = "28";
+    const playBtn = makeBtn("player-btn audio-play", "Play", icon("play", 24));
+    playBtn.dataset.iconSize = "24";
     const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", icon("fwd10", 20), "Forward 10s (L / Right)");
     transport.append(backBtn, playBtn, fwdBtn);
 
-    const extras = el("div", "audio-extras");
+    /* Foot: repeat / speed / volume -------------------------- */
+    const foot = el("div", "audio-foot");
     const repeatBtn = makeBtn("player-btn", "Toggle repeat", icon("repeat", 18), "Repeat track (R)");
     const speedBtn = makeBtn("player-btn player-speed", "Playback speed", "", "Playback speed");
     const { volWrap, muteBtn, volSlider } = makeVolumeControl();
-    extras.append(repeatBtn, speedBtn, volWrap);
+    const footLeft = el("div", "audio-foot-group");
+    footLeft.append(repeatBtn, speedBtn);
+    const footRight = el("div", "audio-foot-group");
+    footRight.append(volWrap);
+    foot.append(footLeft, footRight);
 
-    controls.append(seekUI.seekWrap, times, transport, extras);
+    now.append(head, hintEl, errorOverlay, progress, transport, foot);
 
-    /* Playlist ----------------------------------------------- */
-    const playlist = Array.isArray(options.playlist) ? options.playlist.filter((f) => f && f.path) : [];
-    const hasPlaylist = playlist.length > 1;
-    let listPanel = null;
-    let listBtn = null;
-    if (hasPlaylist) {
-      listBtn = makeBtn("player-btn audio-list-btn", "Toggle track list", icon("listMusic", 18), "Track list");
-      listBtn.setAttribute("aria-expanded", "false");
-      extras.append(listBtn);
+    /* ---- Library ------------------------------------------- */
+    let libList = null;
+    if (showLibrary) {
+      const library = el("section", "audio-library");
 
-      listPanel = el("div", "audio-playlist");
-      listPanel.hidden = true;
+      const libHead = el("div", "audio-library-head");
+      const libTitle = el("span", "audio-library-title");
+      libTitle.textContent = album || "Library";
+      const libCount = el("span", "audio-library-count");
+      libCount.textContent = `${playlist.length} tracks`;
+      libHead.append(libTitle, libCount);
 
-      const head = el("div", "audio-playlist-head");
-      const headTitle = el("span", "audio-playlist-title");
-      headTitle.textContent = album || "Up next";
-      const headCount = el("span", "audio-playlist-count");
-      headCount.textContent = `${playlist.length} tracks`;
-      head.append(headTitle, headCount);
-      listPanel.appendChild(head);
-
+      libList = el("div", "audio-library-list");
       playlist.forEach((item, i) => {
+        const parsed = parseTrackName(item.name);
+        const isActive = item.path === file.path;
         const row = document.createElement("button");
         row.type = "button";
-        row.className = "audio-track";
-        if (item.path === file.path) row.classList.add("is-active");
-        const idx = el("span", "audio-track-index");
+        row.className = "audio-lib-item";
+        if (isActive) {
+          row.classList.add("is-active");
+          row.setAttribute("aria-current", "true");
+        }
+        const idx = el("span", "audio-lib-index");
         idx.textContent = String(i + 1).padStart(2, "0");
-        const meta = el("span", "audio-track-meta");
-        const nameEl = el("span", "audio-track-name");
-        nameEl.textContent = parseTrackName(item.name).title || item.name;
-        const artistEl2 = el("span", "audio-track-artist");
-        artistEl2.textContent = parseTrackName(item.name).artist || "Unknown artist";
-        meta.append(nameEl, artistEl2);
-        const ext = el("span", "audio-track-ext");
-        ext.textContent = fileExtensionLabel(item.name);
-        row.append(idx, meta, ext);
+        const rowMeta = el("span", "audio-lib-meta");
+        const nameEl = el("span", "audio-lib-name");
+        nameEl.textContent = parsed.title || item.name;
+        const subEl = el("span", "audio-lib-artist");
+        subEl.textContent = parsed.artist || "Unknown artist";
+        rowMeta.append(nameEl, subEl);
+        const stateEl = el("span", "audio-lib-state");
+        stateEl.innerHTML = icon("play", 15);
+        row.append(idx, rowMeta, stateEl);
         row.addEventListener("click", () => {
           if (typeof options.onSelect === "function") options.onSelect(item.path);
         });
-        listPanel.appendChild(row);
+        libList.appendChild(row);
       });
 
-      listBtn.addEventListener("click", () => {
-        const open = listPanel.hidden;
-        listPanel.hidden = !open;
-        root.classList.toggle("is-list-open", open);
-        listBtn.setAttribute("aria-expanded", String(open));
-        listBtn.classList.toggle("is-active", open);
-      });
+      library.append(libHead, libList);
+      root.append(audio, now, library);
+    } else {
+      root.append(audio, now);
     }
 
-    root.append(audio, hero, info, hintEl, errorOverlay, controls);
-    if (listPanel) root.append(listPanel);
     container.appendChild(root);
+
+    /* Restore / centre the library scroll after layout. */
+    if (libList) {
+      requestAnimationFrame(() => {
+        const activeRow = libList.querySelector(".audio-lib-item.is-active");
+        if (audioLibraryScrollTop > 0) {
+          libList.scrollTop = audioLibraryScrollTop;
+        } else if (activeRow) {
+          const listRect = libList.getBoundingClientRect();
+          const rowRect = activeRow.getBoundingClientRect();
+          libList.scrollTop = Math.max(
+            0,
+            rowRect.top - listRect.top - libList.clientHeight / 2 + rowRect.height / 2
+          );
+        }
+        libList.addEventListener("scroll", () => {
+          audioLibraryScrollTop = libList.scrollTop;
+        });
+      });
+    }
 
     const hint = createHintFlasher(hintEl);
 
@@ -822,7 +854,6 @@
         code === 4 ? "Audio format not supported by this browser" :
         "Audio playback failed";
       buildErrorCard(errorOverlay, file, reason, code);
-      controls.hidden = true;
     });
 
     return {
