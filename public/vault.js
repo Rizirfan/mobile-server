@@ -967,7 +967,15 @@ function openPreviewAt(index) {
     state.activePlayer = window.PocketPlayer.createAudioPlayer(
       els.modalBody,
       { ...file, url: mediaSrc, downloadUrl: downloadSrc },
-      { onEnded: () => playNextPlayable(index, "audio") }
+      {
+        onEnded: () => playNextPlayable(index, "audio"),
+        playlist: state.visibleFiles.filter((f) => f.kind === "audio"),
+        currentPath: file.path,
+        onSelect: (path) => {
+          const nextIndex = state.visibleFiles.findIndex((f) => f.path === path);
+          if (nextIndex >= 0) openPreviewAt(nextIndex);
+        },
+      }
     );
   } else {
     const p = document.createElement("p");

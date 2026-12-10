@@ -1,7 +1,14 @@
 /**
- * Unified dark-glass Audio & Video Player for PocketNode Media Vault.
- * Video: Fit/Fill/Stretch, buffering spinner, +/-10s skip, seekbar, speed, repeat, PiP, fullscreen, resume.
- * Audio: Animated visualizer disc, track metadata, +/-10s skip, seekbar, speed, repeat, volume, resume.
+ * Unified Audio & Video player for PocketNode Media Vault.
+ * - Icons: Lucide outline (vendored inline, no CDN — offline safe).
+ * - Video: responsive cinema layout for mobile portrait, mobile landscape,
+ *   tablet and desktop. Keeps the existing playback logic + controls.
+ * - Audio: redesigned "Now Playing" card + collapsible track list / playlist.
+ *
+ * Public API (unchanged so vault.js needs no logic changes beyond passing
+ * an optional playlist):
+ *   window.PocketPlayer.createVideoPlayer(container, file, capabilities, options)
+ *   window.PocketPlayer.createAudioPlayer(container, file, options)
  */
 (function () {
   const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
@@ -11,21 +18,42 @@
     { id: "fill", label: "Stretch" },
   ];
 
-  const ICONS = {
-    play: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>`,
-    pause: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`,
-    centerPlay: `<svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>`,
-    back10: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path><text x="12" y="15.2" text-anchor="middle" font-size="7" font-weight="700" stroke="none" fill="currentColor">10</text></svg>`,
-    fwd10: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path><text x="12" y="15.2" text-anchor="middle" font-size="7" font-weight="700" stroke="none" fill="currentColor">10</text></svg>`,
-    volOn: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`,
-    volMute: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></svg>`,
-    repeat: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>`,
-    fit: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><polyline points="9 9 7 9 7 11"></polyline><polyline points="15 15 17 15 17 13"></polyline></svg>`,
-    pip: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><rect x="13" y="13" width="6" height="4" rx="1" fill="currentColor"></rect></svg>`,
-    fsEnter: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`,
-    fsExit: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`,
-    music: `<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle></svg>`,
+  /* Lucide outline icon geometry (24x24 viewBox). */
+  const LUCIDE = {
+    play: `<polygon points="6 3 20 12 6 21 6 3"/>`,
+    pause: `<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>`,
+    back10: `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><text x="11.5" y="15.5" text-anchor="middle" font-size="6.5" font-weight="700" stroke="none" fill="currentColor">10</text>`,
+    fwd10: `<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><text x="12.5" y="15.5" text-anchor="middle" font-size="6.5" font-weight="700" stroke="none" fill="currentColor">10</text>`,
+    volume: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>`,
+    volumeX: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>`,
+    repeat: `<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>`,
+    repeat1: `<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/>`,
+    maximize: `<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>`,
+    minimize: `<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>`,
+    pip: `<path d="M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><rect x="15" y="13" width="6" height="4" rx="1"/>`,
+    fit: `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>`,
+    chevronDown: `<polyline points="6 9 12 15 18 9"/>`,
+    more: `<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`,
+    listMusic: `<path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/>`,
+    music: `<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>`,
+    heart: `<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>`,
+    shuffle: `<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.6-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.5 2.1"/><path d="M22 18h-5.9c-1.3 0-2.5-.6-3.3-1.7l-.7-.9"/><path d="m18 14 4 4-4 4"/>`,
+    skipBack: `<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>`,
+    skipForward: `<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>`,
+    subtitles: `<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/>`,
+    settings: `<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/>`,
+    x: `<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>`,
   };
+
+  function icon(name, size = 20) {
+    return `<svg class="pn-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LUCIDE[name] || ""}</svg>`;
+  }
+
+  function el(tag, cls) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return node;
+  }
 
   function formatTime(sec) {
     if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -51,17 +79,28 @@
     return name.slice(idx + 1).toUpperCase().slice(0, 6);
   }
 
+  /** Best-effort "Artist - Title" split from a filename. */
+  function parseTrackName(name) {
+    const base = String(name || "").replace(/\.[^.]+$/, "");
+    const parts = base.split(/\s+[-–—]\s+/);
+    if (parts.length >= 2) {
+      return { artist: parts[0].trim(), title: parts.slice(1).join(" - ").trim() };
+    }
+    const tidy = base.replace(/[_]+/g, " ").trim();
+    return { artist: "", title: tidy || String(name || "") };
+  }
+
+  function folderLabel(path) {
+    const parts = String(path || "").split("/").filter(Boolean);
+    return parts.length > 1 ? parts[parts.length - 2] : "";
+  }
+
   function buildSeekBar() {
-    const seekWrap = document.createElement("div");
-    seekWrap.className = "player-seek-wrap";
-    const seekTrack = document.createElement("div");
-    seekTrack.className = "player-seek-track";
-    const seekBuffered = document.createElement("div");
-    seekBuffered.className = "player-seek-buffered";
-    const seekFill = document.createElement("div");
-    seekFill.className = "player-seek-fill";
-    const seekThumb = document.createElement("div");
-    seekThumb.className = "player-seek-thumb";
+    const seekWrap = el("div", "player-seek-wrap");
+    const seekTrack = el("div", "player-seek-track");
+    const seekBuffered = el("div", "player-seek-buffered");
+    const seekFill = el("div", "player-seek-fill");
+    const seekThumb = el("div", "player-seek-thumb");
     const seekInput = document.createElement("input");
     seekInput.type = "range";
     seekInput.className = "player-seek-input";
@@ -85,9 +124,8 @@
   }
 
   function makeVolumeControl() {
-    const volWrap = document.createElement("div");
-    volWrap.className = "player-vol-wrap";
-    const muteBtn = makeBtn("player-btn", "Toggle mute", "", "Mute (M)");
+    const volWrap = el("div", "player-vol-wrap");
+    const muteBtn = makeBtn("player-btn", "Toggle mute", icon("volume", 18), "Mute (M)");
     const volSlider = document.createElement("input");
     volSlider.type = "range";
     volSlider.className = "player-vol-slider";
@@ -126,8 +164,7 @@
     const reasonEl = document.createElement("span");
     reasonEl.textContent = `${reason}${code ? ` (code ${code})` : ""}`;
 
-    const actionsEl = document.createElement("div");
-    actionsEl.className = "player-error-actions";
+    const actionsEl = el("div", "player-error-actions");
 
     const dlEl = document.createElement("a");
     dlEl.className = "btn primary small";
@@ -202,13 +239,13 @@
 
     function updateVolumeUi() {
       const muted = media.muted || media.volume === 0;
-      muteBtn.innerHTML = muted ? ICONS.volMute : ICONS.volOn;
+      muteBtn.innerHTML = icon(muted ? "volumeX" : "volume", 18);
       volSlider.value = String(muted ? 0 : media.volume);
     }
 
     function updatePlayUi() {
       const playing = !media.paused && !media.ended;
-      playBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
+      playBtn.innerHTML = icon(playing ? "pause" : "play", playBtn.dataset.iconSize ? Number(playBtn.dataset.iconSize) : 20);
       playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
       stage.classList.toggle("is-playing", playing);
       if (typeof onActivity === "function") onActivity();
@@ -251,6 +288,7 @@
       localStorage.setItem("pn_media_loop", looping ? "1" : "0");
       repeatBtn.classList.toggle("is-active", looping);
       repeatBtn.setAttribute("aria-pressed", String(looping));
+      repeatBtn.innerHTML = icon(looping ? "repeat1" : "repeat", 18);
       if (typeof onHint === "function") onHint(looping ? "Repeat: On" : "Repeat: Off");
       if (typeof onActivity === "function") onActivity();
     }
@@ -387,6 +425,7 @@
     });
 
     updateVolumeUi();
+    repeatBtn.innerHTML = icon(looping ? "repeat1" : "repeat", 18);
     document.addEventListener("keydown", onKeyDown, true);
 
     return {
@@ -406,8 +445,7 @@
     let fitIdx = Math.max(0, FIT_MODES.findIndex((m) => m.id === savedFit));
     let triedTranscode = false;
 
-    const stage = document.createElement("div");
-    stage.className = "player-stage";
+    const stage = el("div", "player-stage");
     stage.tabIndex = 0;
 
     const video = document.createElement("video");
@@ -419,54 +457,56 @@
     centerBadge.type = "button";
     centerBadge.className = "player-center-btn";
     centerBadge.setAttribute("aria-label", "Play");
-    centerBadge.innerHTML = ICONS.centerPlay;
+    centerBadge.innerHTML = icon("play", 30);
 
-    const spinner = document.createElement("div");
-    spinner.className = "player-spinner";
+    const spinner = el("div", "player-spinner");
     spinner.setAttribute("aria-hidden", "true");
 
-    const seekHint = document.createElement("div");
-    seekHint.className = "player-seek-hint";
+    const seekHint = el("div", "player-seek-hint");
     seekHint.hidden = true;
 
-    const errorOverlay = document.createElement("div");
-    errorOverlay.className = "player-error";
+    const errorOverlay = el("div", "player-error");
     errorOverlay.hidden = true;
 
-    const controls = document.createElement("div");
-    controls.className = "player-controls";
+    const controls = el("div", "player-controls");
 
     const seekUI = buildSeekBar();
-    const row = document.createElement("div");
-    row.className = "player-row";
 
-    const left = document.createElement("div");
-    left.className = "player-group";
+    const bar = el("div", "player-bar");
 
-    const playBtn = makeBtn("player-btn", "Play", ICONS.play);
-    const backBtn = makeBtn("player-btn", "Back 10 seconds", ICONS.back10, "Back 10s (J / Left)");
-    const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", ICONS.fwd10, "Forward 10s (L / Right)");
+    const transport = el("div", "player-transport");
+    const playBtn = makeBtn("player-btn player-play-btn", "Play", icon("play", 24));
+    playBtn.dataset.iconSize = "24";
+    const backBtn = makeBtn("player-btn", "Back 10 seconds", icon("back10", 20), "Back 10s (J / Left)");
+    const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", icon("fwd10", 20), "Forward 10s (L / Right)");
 
-    const timeEl = document.createElement("span");
-    timeEl.className = "player-time";
+    const timeEl = el("span", "player-time");
     timeEl.textContent = "0:00 / 0:00";
 
-    left.append(playBtn, backBtn, fwdBtn, timeEl);
+    transport.append(backBtn, playBtn, fwdBtn);
 
-    const right = document.createElement("div");
-    right.className = "player-group";
+    const times = el("div", "player-times");
+    times.append(timeEl);
+
+    const extras = el("div", "player-extras");
 
     const { volWrap, muteBtn, volSlider } = makeVolumeControl();
-    const repeatBtn = makeBtn("player-btn", "Toggle repeat", ICONS.repeat, "Repeat video (R)");
-    const fitBtn = makeBtn("player-btn player-pill-btn", "Screen fit mode", `${ICONS.fit}<span>${FIT_MODES[fitIdx].label}</span>`, "Screen fit (V)");
-    const speedBtn = makeBtn("player-btn player-speed", "", "", "Playback speed");
-    const pipBtn = makeBtn("player-btn player-pip-btn", "Picture-in-Picture", ICONS.pip, "Picture-in-Picture");
+    const speedBtn = makeBtn("player-btn player-speed", "Playback speed", "", "Playback speed");
+    const repeatBtn = makeBtn("player-btn", "Toggle repeat", icon("repeat", 18), "Repeat (R)");
+    const fitBtn = makeBtn(
+      "player-btn player-pill-btn",
+      "Screen fit mode",
+      `${icon("fit", 16)}<span>${FIT_MODES[fitIdx].label}</span>`,
+      "Screen fit (V)"
+    );
+    const pipBtn = makeBtn("player-btn player-pip-btn", "Picture-in-Picture", icon("pip", 18), "Picture-in-Picture");
     if (!document.pictureInPictureEnabled) pipBtn.hidden = true;
-    const fsBtn = makeBtn("player-btn", "Toggle fullscreen", ICONS.fsEnter, "Fullscreen (F)");
+    const fsBtn = makeBtn("player-btn", "Toggle fullscreen", icon("maximize", 18), "Fullscreen (F)");
 
-    right.append(fitBtn, speedBtn, repeatBtn, volWrap, pipBtn, fsBtn);
-    row.append(left, right);
-    controls.append(seekUI.seekWrap, row);
+    extras.append(volWrap, speedBtn, fitBtn, repeatBtn, pipBtn, fsBtn);
+
+    bar.append(transport, extras);
+    controls.append(seekUI.seekWrap, times, bar);
     stage.append(video, centerBadge, spinner, seekHint, errorOverlay, controls);
     container.appendChild(stage);
 
@@ -610,7 +650,7 @@
 
     const onFsChange = () => {
       const active = document.fullscreenElement === stage;
-      fsBtn.innerHTML = active ? ICONS.fsExit : ICONS.fsEnter;
+      fsBtn.innerHTML = icon(active ? "minimize" : "maximize", 18);
       showControls();
     };
     document.addEventListener("fullscreenchange", onFsChange);
@@ -631,81 +671,133 @@
   }
 
   function createAudioPlayer(container, file, options = {}) {
-    const stage = document.createElement("div");
-    stage.className = "player-audio-stage";
-    stage.tabIndex = 0;
+    const track = parseTrackName(file.name);
+    const album = folderLabel(file.path);
+
+    const root = el("div", "audio-player");
+    root.tabIndex = 0;
 
     const audio = document.createElement("audio");
     audio.preload = "metadata";
 
-    const artwork = document.createElement("div");
-    artwork.className = "player-audio-art";
-    artwork.setAttribute("aria-hidden", "true");
-    artwork.innerHTML = `${ICONS.music}<div class="player-audio-eq"><span></span><span></span><span></span><span></span></div>`;
+    /* Artwork ------------------------------------------------- */
+    const hero = el("div", "audio-hero");
+    const art = el("div", "audio-art");
+    art.setAttribute("aria-hidden", "true");
+    if (file.artUrl) {
+      const img = document.createElement("img");
+      img.src = file.artUrl;
+      img.alt = "";
+      art.appendChild(img);
+    } else {
+      art.innerHTML = `${icon("music", 44)}<span class="audio-art-eq"><span></span><span></span><span></span><span></span></span>`;
+    }
+    hero.appendChild(art);
 
-    const meta = document.createElement("div");
-    meta.className = "player-audio-meta";
-    const titleEl = document.createElement("strong");
-    titleEl.className = "player-audio-title";
-    titleEl.textContent = file.name;
+    /* Song info ---------------------------------------------- */
+    const info = el("div", "audio-info");
+    const titleEl = el("strong", "audio-title");
+    titleEl.textContent = track.title || file.name;
     titleEl.title = file.name;
+    const subRow = el("div", "audio-sub");
+    const artistEl = el("span", "audio-artist");
+    artistEl.textContent = track.artist || "Unknown artist";
+    const chip = el("span", "audio-chip");
+    chip.textContent = album || fileExtensionLabel(file.name);
+    subRow.append(artistEl, chip);
+    info.append(titleEl, subRow);
 
-    const subRow = document.createElement("div");
-    subRow.className = "player-audio-sub";
-    const formatChip = document.createElement("span");
-    formatChip.className = "player-audio-chip";
-    formatChip.textContent = fileExtensionLabel(file.name);
-    const sizeText = document.createElement("span");
-    sizeText.textContent = formatBytes(file.size) || "Audio stream";
-    subRow.append(formatChip, sizeText);
-    meta.append(titleEl, subRow);
-
-    const hintEl = document.createElement("div");
-    hintEl.className = "player-seek-hint";
+    /* Feedback / errors -------------------------------------- */
+    const hintEl = el("div", "player-seek-hint audio-hint");
     hintEl.hidden = true;
-
-    const errorOverlay = document.createElement("div");
-    errorOverlay.className = "player-error";
+    const errorOverlay = el("div", "player-error");
     errorOverlay.hidden = true;
 
-    const controls = document.createElement("div");
-    controls.className = "player-audio-controls";
-
+    /* Controls ----------------------------------------------- */
+    const controls = el("div", "audio-controls");
     const seekUI = buildSeekBar();
 
-    const timeRow = document.createElement("div");
-    timeRow.className = "player-audio-times";
-    const timeEl = document.createElement("span");
-    timeEl.className = "player-time";
+    const times = el("div", "audio-times");
+    const timeEl = el("span", "player-time");
     timeEl.textContent = "0:00 / 0:00";
-    timeRow.append(timeEl);
+    times.append(timeEl);
 
-    const transport = document.createElement("div");
-    transport.className = "player-audio-transport";
-
-    const backBtn = makeBtn("player-btn", "Back 10 seconds", ICONS.back10, "Back 10s (J / Left)");
-    const playBtn = makeBtn("player-audio-play", "Play", ICONS.play);
-    const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", ICONS.fwd10, "Forward 10s (L / Right)");
-
+    const transport = el("div", "audio-transport");
+    const backBtn = makeBtn("player-btn", "Back 10 seconds", icon("back10", 20), "Back 10s (J / Left)");
+    const playBtn = makeBtn("player-btn audio-play", "Play", icon("play", 28));
+    playBtn.dataset.iconSize = "28";
+    const fwdBtn = makeBtn("player-btn", "Forward 10 seconds", icon("fwd10", 20), "Forward 10s (L / Right)");
     transport.append(backBtn, playBtn, fwdBtn);
 
-    const extraRow = document.createElement("div");
-    extraRow.className = "player-audio-extras";
-
-    const speedBtn = makeBtn("player-btn player-speed", "", "", "Playback speed");
-    const repeatBtn = makeBtn("player-btn", "Toggle repeat", ICONS.repeat, "Repeat track (R)");
+    const extras = el("div", "audio-extras");
+    const repeatBtn = makeBtn("player-btn", "Toggle repeat", icon("repeat", 18), "Repeat track (R)");
+    const speedBtn = makeBtn("player-btn player-speed", "Playback speed", "", "Playback speed");
     const { volWrap, muteBtn, volSlider } = makeVolumeControl();
+    extras.append(repeatBtn, speedBtn, volWrap);
 
-    extraRow.append(repeatBtn, speedBtn, volWrap);
-    controls.append(seekUI.seekWrap, timeRow, transport, extraRow);
-    stage.append(audio, artwork, meta, hintEl, errorOverlay, controls);
-    container.appendChild(stage);
+    controls.append(seekUI.seekWrap, times, transport, extras);
+
+    /* Playlist ----------------------------------------------- */
+    const playlist = Array.isArray(options.playlist) ? options.playlist.filter((f) => f && f.path) : [];
+    const hasPlaylist = playlist.length > 1;
+    let listPanel = null;
+    let listBtn = null;
+    if (hasPlaylist) {
+      listBtn = makeBtn("player-btn audio-list-btn", "Toggle track list", icon("listMusic", 18), "Track list");
+      listBtn.setAttribute("aria-expanded", "false");
+      extras.append(listBtn);
+
+      listPanel = el("div", "audio-playlist");
+      listPanel.hidden = true;
+
+      const head = el("div", "audio-playlist-head");
+      const headTitle = el("span", "audio-playlist-title");
+      headTitle.textContent = album || "Up next";
+      const headCount = el("span", "audio-playlist-count");
+      headCount.textContent = `${playlist.length} tracks`;
+      head.append(headTitle, headCount);
+      listPanel.appendChild(head);
+
+      playlist.forEach((item, i) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "audio-track";
+        if (item.path === file.path) row.classList.add("is-active");
+        const idx = el("span", "audio-track-index");
+        idx.textContent = String(i + 1).padStart(2, "0");
+        const meta = el("span", "audio-track-meta");
+        const nameEl = el("span", "audio-track-name");
+        nameEl.textContent = parseTrackName(item.name).title || item.name;
+        const artistEl2 = el("span", "audio-track-artist");
+        artistEl2.textContent = parseTrackName(item.name).artist || "Unknown artist";
+        meta.append(nameEl, artistEl2);
+        const ext = el("span", "audio-track-ext");
+        ext.textContent = fileExtensionLabel(item.name);
+        row.append(idx, meta, ext);
+        row.addEventListener("click", () => {
+          if (typeof options.onSelect === "function") options.onSelect(item.path);
+        });
+        listPanel.appendChild(row);
+      });
+
+      listBtn.addEventListener("click", () => {
+        const open = listPanel.hidden;
+        listPanel.hidden = !open;
+        root.classList.toggle("is-list-open", open);
+        listBtn.setAttribute("aria-expanded", String(open));
+        listBtn.classList.toggle("is-active", open);
+      });
+    }
+
+    root.append(audio, hero, info, hintEl, errorOverlay, controls);
+    if (listPanel) root.append(listPanel);
+    container.appendChild(root);
 
     const hint = createHintFlasher(hintEl);
 
     const session = createMediaSession({
       media: audio,
-      stage,
+      stage: root,
       file,
       posKey: `pn_aud_pos:${file.path}`,
       seekUI,
@@ -741,5 +833,5 @@
     };
   }
 
-  window.PocketPlayer = { createVideoPlayer, createAudioPlayer };
+  window.PocketPlayer = { createVideoPlayer, createAudioPlayer, icon };
 })();

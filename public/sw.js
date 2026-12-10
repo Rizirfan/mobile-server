@@ -1,4 +1,4 @@
-const CACHE_NAME = "pocketnode-shell-v12";
+const CACHE_NAME = "pocketnode-shell-v13";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -9,6 +9,7 @@ const SHELL_ASSETS = [
   "/admin.html",
   "/admin-root.html",
   "/styles.css",
+  "/player-redesign.css",
   "/api.js",
   "/player.js",
   "/vault.js",
