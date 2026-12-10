@@ -952,10 +952,16 @@ function openPreviewAt(index) {
   els.modalBody.innerHTML = "";
 
   if (file.kind === "image") {
-    const img = document.createElement("img");
-    img.src = mediaSrc;
-    img.alt = file.name;
-    els.modalBody.appendChild(img);
+    state.activePlayer = window.PocketPlayer.createImageViewer(
+      els.modalBody,
+      { ...file, url: mediaSrc, downloadUrl: downloadSrc },
+      {
+        canPrev: index > 0,
+        canNext: index < state.visibleFiles.length - 1,
+        onPrev: () => openPreviewAt(index - 1),
+        onNext: () => openPreviewAt(index + 1),
+      }
+    );
   } else if (file.kind === "video") {
     state.activePlayer = window.PocketPlayer.createVideoPlayer(
       els.modalBody,

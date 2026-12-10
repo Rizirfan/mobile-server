@@ -845,6 +845,11 @@
       onEnded: options.onEnded,
     });
 
+    // Start playback immediately (e.g. when a song is picked from the
+    // library, or the file is opened from the grid). Calling play() while the
+    // user gesture is still active satisfies mobile autoplay policies.
+    audio.play().catch(() => {});
+
     audio.addEventListener("error", () => {
       const code = audio.error ? audio.error.code : 0;
       const reason =
@@ -864,5 +869,116 @@
     };
   }
 
-  window.PocketPlayer = { createVideoPlayer, createAudioPlayer, icon };
+  function createImageViewer(container, file, options = {}) {
+    const stage = el("div", "image-stage");
+    stage.tabIndex = 0;
+
+    const img = document.createElement("img");
+    img.className = "image-media";
+    img.alt = file.name || "Image";
+    img.decoding = "async";
+    img.draggable = false;
+
+    const spinner = el("div", "image-spinner");
+    spinner.setAttribute("aria-hidden", "true");
+
+    const errorOverlay = el("div", "player-error");
+    errorOverlay.hidden = true;
+
+    stage.append(img, spinner, errorOverlay);
+    container.appendChild(stage);
+
+    let zoomed = false;
+    let lastTapAt = 0;
+
+    function setZoom(on, originX = 50, originY = 50) {
+      zoomed = on;
+      stage.classList.toggle("is-zoomed", on);
+      img.style.transformOrigin = on ? `${originX}% ${originY}%` : "";
+      img.style.transform = on ? "scale(2.4)" : "";
+    }
+
+    img.addEventListener("load", () => {
+      spinner.hidden = true;
+    });
+    img.addEventListener("error", () => {
+      spinner.hidden = true;
+      buildErrorCard(errorOverlay, file, "Image failed to load", 0);
+    });
+    img.src = file.url;
+
+    function tapZoom(clientX, clientY) {
+      const rect = img.getBoundingClientRect();
+      if (!rect.width || !rect.height) {
+        setZoom(!zoomed);
+        return;
+      }
+      const ox = Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100));
+      const oy = Math.min(100, Math.max(0, ((clientY - rect.top) / rect.height) * 100));
+      setZoom(!zoomed, ox, oy);
+    }
+
+    let startX = 0;
+    let startY = 0;
+    let startT = 0;
+    let tracking = false;
+
+    function onTouchStart(e) {
+      if (e.touches.length !== 1) return;
+      tracking = true;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      startT = Date.now();
+    }
+
+    function onTouchEnd(e) {
+      if (!tracking) return;
+      tracking = false;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      const dt = Date.now() - startT;
+
+      // Horizontal swipe → previous / next photo.
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (zoomed) {
+          setZoom(false);
+          return;
+        }
+        if (dx < 0 && options.canNext !== false && typeof options.onNext === "function") {
+          options.onNext();
+        } else if (dx > 0 && options.canPrev !== false && typeof options.onPrev === "function") {
+          options.onPrev();
+        }
+        return;
+      }
+
+      // Quick tap → double-tap to zoom.
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 300) {
+        const now = Date.now();
+        if (now - lastTapAt < 320) {
+          tapZoom(t.clientX, t.clientY);
+          lastTapAt = 0;
+        } else {
+          lastTapAt = now;
+        }
+      }
+    }
+
+    stage.addEventListener("touchstart", onTouchStart, { passive: true });
+    stage.addEventListener("touchend", onTouchEnd, { passive: true });
+
+    img.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      tapZoom(e.clientX, e.clientY);
+    });
+
+    return {
+      destroy() {
+        img.removeAttribute("src");
+      },
+    };
+  }
+
+  window.PocketPlayer = { createVideoPlayer, createAudioPlayer, createImageViewer, icon };
 })();
