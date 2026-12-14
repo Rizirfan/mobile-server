@@ -26,12 +26,15 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import urllib.request
 
 from discovery import publish_discovery_url
+from media_db import create_media_db
+from media_index import MediaIndexer, ensure_thumbnail
 from pb_client import sanitize_pb_url
 from user_db import DuplicateUserError, create_user_db
 from vector_db import create_vector_db
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
+DIST_DIR = BASE_DIR / "frontend-react" / "dist"
 ENV_FILE = BASE_DIR / ".env"
 SESSION_SECRET_FILE = BASE_DIR / ".session_secret"
 START_TIME = time.monotonic()
@@ -224,19 +227,69 @@ USER_DB = create_user_db(
     fallback_sqlite=POCKETBASE_FALLBACK_SQLITE,
 )
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip().lower() not in {"0", "false", "no", "off"}
+MEDIA_DB_PATH = Path(os.environ.get("MEDIA_DB_PATH", str(BASE_DIR / "media_index.db"))).expanduser().resolve()
+THUMBS_DIR = Path(os.environ.get("THUMBS_DIR", str(BASE_DIR / ".thumbs"))).expanduser().resolve()
+MEDIA_DB = create_media_db(MEDIA_DB_PATH)
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
 CSRF_COOKIE = "pn_csrf"
+CLOUD_POLICY_FILE = BASE_DIR / "cloud_policy.json"
+DEFAULT_CLOUD_POLICY = {"read": True, "write": True, "update": True}
+_CLOUD_POLICY_LOCK = threading.Lock()
+
+
+def get_cloud_policy() -> dict[str, bool]:
+    with _CLOUD_POLICY_LOCK:
+        policy = dict(DEFAULT_CLOUD_POLICY)
+        if CLOUD_POLICY_FILE.is_file():
+            try:
+                raw = json.loads(CLOUD_POLICY_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for key in DEFAULT_CLOUD_POLICY:
+                        if key in raw:
+                            policy[key] = bool(raw[key])
+            except Exception:
+                pass
+        return policy
+
+
+def save_cloud_policy(updates: dict) -> dict[str, bool]:
+    with _CLOUD_POLICY_LOCK:
+        current = dict(DEFAULT_CLOUD_POLICY)
+        if CLOUD_POLICY_FILE.is_file():
+            try:
+                raw = json.loads(CLOUD_POLICY_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for key in DEFAULT_CLOUD_POLICY:
+                        if key in raw:
+                            current[key] = bool(raw[key])
+            except Exception:
+                pass
+        for key in DEFAULT_CLOUD_POLICY:
+            if key in updates:
+                current[key] = bool(updates[key])
+        tmp = CLOUD_POLICY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(CLOUD_POLICY_FILE)
+        return current
+
+
+def effective_policy_for(username: str | None) -> dict[str, bool]:
+    if username and user_role(username) == "admin":
+        return {"read": True, "write": True, "update": True, "music_read_only": False}
+    return {**get_cloud_policy(), "music_read_only": True}
 HTML_CLEAN_ROUTES = {
     "/",
     "/vault",
     "/vault/",
+    "/drive",
+    "/drive/",
+    "/music",
+    "/music/",
     "/login",
     "/login/",
     "/admin",
     "/admin/",
-    "/admin-root",
-    "/admin-root/",
     "/admin-login",
     "/admin-login/",
     "/admin-guide",
@@ -492,6 +545,7 @@ def sync_media_state_after_delete(target: Path, was_dir: bool) -> None:
     else:
         USER_DB.delete_file_record(rel)
         VECTOR_DB.delete(f"file:{rel}")
+    MEDIA_DB.remove_prefix(rel)
 
 
 def sync_media_state_after_move(src: Path, dest: Path, was_dir: bool) -> None:
@@ -509,6 +563,7 @@ def sync_media_state_after_move(src: Path, dest: Path, was_dir: bool) -> None:
         dest_in_media = False
 
     if src_in_media and dest_in_media:
+        MEDIA_DB.move_prefix(old_rel, new_rel)
         if was_dir:
             USER_DB.move_folder_tree(old_rel, new_rel)
             VECTOR_DB.delete_prefix(f"file:{old_rel}/")
@@ -517,10 +572,12 @@ def sync_media_state_after_move(src: Path, dest: Path, was_dir: bool) -> None:
                 args=(MEDIA_ROOT, classify_file),
                 daemon=True,
             ).start()
+            MEDIA_INDEXER.request_scan()
         else:
             USER_DB.move_file_record(old_rel, new_rel)
             VECTOR_DB.delete(f"file:{old_rel}")
             VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
+            MEDIA_INDEXER.index_file(dest)
     elif src_in_media:
         sync_media_state_after_delete(src, was_dir)
     elif dest_in_media:
@@ -530,23 +587,18 @@ def sync_media_state_after_move(src: Path, dest: Path, was_dir: bool) -> None:
                 args=(MEDIA_ROOT, classify_file),
                 daemon=True,
             ).start()
+            MEDIA_INDEXER.request_scan()
         else:
             sync_media_vector_after_write(dest)
+            MEDIA_INDEXER.index_file(dest)
 
 
-def _folder_has_unowned_items(folder: Path, username: str | None) -> bool:
-    owned_folders = USER_DB.owned_folders(username)
-    owned_files = USER_DB.owned_files(username)
+def _folder_has_audio_items(folder: Path) -> bool:
     for item in folder.rglob("*"):
         if item.name.startswith("."):
+            continue
+        if item.is_file() and classify_file(item) == "audio":
             return True
-        rel = item.relative_to(MEDIA_ROOT).as_posix()
-        if item.is_dir():
-            if rel not in owned_folders:
-                return True
-        elif item.is_file():
-            if rel not in owned_files:
-                return True
     return False
 
 
@@ -685,6 +737,58 @@ def summarize_media_vault() -> dict:
     return counts
 
 
+MEDIA_INDEXER = MediaIndexer(MEDIA_ROOT, MEDIA_DB, classify_file, THUMBS_DIR)
+
+
+def _asset_json(item: dict, *, owned: set[str] | None = None, is_admin: bool = False) -> dict:
+    """Convert an index row into the shape shared by the Media UI."""
+    rel = str(item.get("path") or "")
+    subtitles: list[str] = []
+    try:
+        parsed = json.loads(item.get("subtitles") or "[]")
+        if isinstance(parsed, list):
+            subtitles = [str(x) for x in parsed if x]
+    except (ValueError, TypeError):
+        subtitles = []
+    payload = {
+        "name": rel.rsplit("/", 1)[-1],
+        "path": rel,
+        "kind": item.get("kind") or "file",
+        "size": int(item.get("size") or 0),
+        "modified": int(item.get("modified") or 0),
+        "isDir": False,
+        "url": f"/media/{quote(rel)}",
+        "thumb": f"/thumb/{quote(rel)}?w=480&v={int(item.get('modified') or 0)}",
+        "thumb_large": f"/thumb/{quote(rel)}?w=1280&v={int(item.get('modified') or 0)}",
+        "width": int(item.get("width") or 0),
+        "height": int(item.get("height") or 0),
+        "duration": float(item.get("duration") or 0),
+        "taken_at": int(item.get("taken_at") or 0),
+        "camera": item.get("camera") or "",
+        "subtitles": subtitles,
+        "favorite": bool(item.get("favorite")),
+        "owned": bool(owned and rel in owned),
+        "can_delete": bool(is_admin or (owned and rel in owned)),
+    }
+    if "position" in item:
+        payload["position"] = float(item.get("position") or 0)
+        payload["progress_duration"] = float(item.get("progress_duration") or 0)
+        payload["progress_at"] = int(item.get("progress_at") or 0)
+    if "album_added_at" in item:
+        payload["album_added_at"] = int(item.get("album_added_at") or 0)
+    return payload
+
+
+def _srt_to_vtt(text: str) -> str:
+    clean = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    lines = []
+    for line in clean.split("\n"):
+        if "-->" in line:
+            line = line.replace(",", ".")
+        lines.append(line)
+    return "WEBVTT\n\n" + "\n".join(lines).strip() + "\n"
+
+
 def sanitize_filename(name: str, *, allow_hidden: bool = False) -> str:
     raw = str(name or "")
     if "\x00" in raw or any(ord(ch) < 32 for ch in raw):
@@ -808,12 +912,29 @@ def _probe_pb_health(upstream_url: str, timeout: float = 0.5) -> bool:
 
 
 class MobileServerHandler(SimpleHTTPRequestHandler):
-    """Serve static assets strictly from public/, status APIs, and authenticated media vault."""
+    """Serve the built React SPA from frontend-react/dist, public/config.js, and authenticated media."""
 
     protocol_version = "HTTP/1.1"
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
+        static_dir = DIST_DIR if DIST_DIR.is_dir() else PUBLIC_DIR
+        super().__init__(*args, directory=str(static_dir), **kwargs)
+
+    def translate_path(self, path: str) -> str:
+        rel_url = urlparse(path).path.lstrip("/")
+        if rel_url == "config.js" and (PUBLIC_DIR / "config.js").is_file():
+            return str(PUBLIC_DIR / "config.js")
+        if DIST_DIR.is_dir():
+            if rel_url == "" and (DIST_DIR / "index.html").is_file():
+                return str(DIST_DIR / "index.html")
+            candidate = (DIST_DIR / rel_url).resolve()
+            try:
+                candidate.relative_to(DIST_DIR.resolve())
+            except ValueError:
+                candidate = None
+            if candidate is not None and candidate.exists():
+                return str(candidate)
+        return super().translate_path(path)
 
     def setup(self) -> None:
         super().setup()
@@ -878,8 +999,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
         )
         is_html_doc = (
-            not (path_only.startswith(("/media/", "/stream/", "/api/", "/pb/")) or path_only == "/pb")
-            and (path_only in HTML_CLEAN_ROUTES or path_only.endswith(".html"))
+            not (path_only.startswith(("/media/", "/stream/", "/api/", "/pb/", "/assets/")) or path_only == "/pb")
+            and (
+                path_only in HTML_CLEAN_ROUTES
+                or path_only.startswith("/admin/")
+                or path_only.endswith(".html")
+            )
         )
         if is_html_doc:
             self.send_header(
@@ -1077,6 +1202,18 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return None
         return auth_user
 
+    def _require_cloud_perm(self, perm: str) -> bool:
+        auth_user = self._authenticated_user()
+        if auth_user and user_role(auth_user) == "admin":
+            return True
+        if get_cloud_policy().get(perm, False):
+            return True
+        self._send_json(
+            {"error": f"Cloud {perm} access is disabled by admin policy"},
+            status=403,
+        )
+        return False
+
     def _check_api_rate_limit(self, route: str) -> bool:
         if not route.startswith("/api/"):
             return True
@@ -1260,9 +1397,67 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     proc.kill()
                     proc.wait(timeout=2)
 
+    def _serve_thumbnail(self, raw_rel: str, query: dict) -> None:
+        if not self._is_authenticated():
+            self._send_text("Unauthorized", 401)
+            return
+        try:
+            rel = unquote(raw_rel)
+            source = safe_media_path(rel)
+        except PermissionError:
+            self._send_text("Forbidden", 403)
+            return
+        if not source.is_file():
+            self._send_text("Not found", 404)
+            return
+        auth_user = self._authenticated_user()
+        if (
+            classify_file(source) != "audio"
+            and user_role(auth_user) != "admin"
+            and not get_cloud_policy().get("read", True)
+        ):
+            self._send_text("Forbidden", 403)
+            return
+        try:
+            width = int(query.get("w", ["480"])[0])
+        except (TypeError, ValueError):
+            width = 480
+        width = max(64, min(width, 1600))
+        if source.suffix.lower() == ".svg":
+            self._redirect(f"/media/{quote(rel)}")
+            return
+        asset = MEDIA_DB.get_asset(rel)
+        if asset is None:
+            MEDIA_INDEXER.index_file(source)
+            asset = MEDIA_DB.get_asset(rel)
+        duration = float(asset.get("duration") or 0) if asset else 0
+        try:
+            stat = source.stat()
+            version = f"{stat.st_mtime_ns}-{stat.st_size}"
+        except OSError:
+            version = ""
+        thumb = ensure_thumbnail(THUMBS_DIR, source, rel, width, classify_file(source), duration, version)
+        if not thumb:
+            self._send_text("Not found", 404)
+            return
+        try:
+            data = thumb.read_bytes()
+        except OSError:
+            self._send_text("Not found", 404)
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=604800")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
     def _handle_list_media(self, query: dict) -> None:
         rel_dir = query.get("dir", [""])[0]
         kind_filter = query.get("kind", ["all"])[0]
+        if kind_filter != "audio" and not self._require_cloud_perm("read"):
+            return
         try:
             target_dir = safe_media_path(rel_dir)
         except PermissionError:
@@ -1301,7 +1496,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         {
                             "name": entry.name,
                             "path": rel,
-                            "can_delete": is_admin or (rel in owned_folders),
+                            "can_delete": True,
                             "owned": rel in owned_folders,
                         }
                     )
@@ -1324,7 +1519,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     "size": stat.st_size,
                     "modified": int(stat.st_mtime),
                     "url": f"/media/{quote(rel)}",
-                    "can_delete": is_admin or (rel in owned_files),
+                    "can_delete": is_admin or (kind != "audio"),
                     "owned": rel in owned_files,
                 }
             )
@@ -1422,6 +1617,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not existed_before and auth_user:
                     USER_DB.record_file(rel_saved, auth_user)
                 VECTOR_DB.index_file(MEDIA_ROOT, dest, classify_file(dest))
+                MEDIA_INDEXER.enqueue(rel_saved)
             else:
                 sync_media_vector_after_write(dest)
         except Exception:
@@ -1761,6 +1957,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if parsed.path == PB_PROXY_PREFIX or parsed.path.startswith(f"{PB_PROXY_PREFIX}/"):
             self._handle_pb_proxy()
             return
+        if parsed.path.startswith("/thumb/"):
+            self._serve_thumbnail(parsed.path[len("/thumb/"):], parse_qs(parsed.query))
+            return
         if parsed.path.startswith("/media/"):
             if not self._is_authenticated():
                 self._send_text("Unauthorized", 401)
@@ -1768,6 +1967,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             try:
                 file_path = safe_media_path(parsed.path[len("/media/"):])
             except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            if (
+                classify_file(file_path) != "audio"
+                and user_role(self._authenticated_user()) != "admin"
+                and not get_cloud_policy().get("read", True)
+            ):
                 self._send_text("Forbidden", 403)
                 return
             self._stream_media_file(file_path)
@@ -1817,9 +2023,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 "user": auth_user,
                 "role": user_role(auth_user) if auth_user else None,
                 "allow_registration": ALLOW_REGISTRATION,
+                "policy": effective_policy_for(auth_user),
             }
             if auth_user is not None:
                 payload["registered_users"] = USER_DB.count()
+                if user_role(auth_user) == "admin":
+                    payload["cloud_policy"] = get_cloud_policy()
             self._send_json(payload, extra_headers=self._csrf_bootstrap_headers() or None)
             return
 
@@ -1887,6 +2096,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         "proxy_path": f"{PB_PROXY_PREFIX}/_/",
                     })(_pb_upstream_url()),
                     "users": USER_DB.list_users(),
+                    "cloud_policy": get_cloud_policy(),
                 },
                 extra_headers=self._csrf_bootstrap_headers() or None,
             )
@@ -2022,6 +2232,185 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._stream_media_file(target, download=download)
             return
 
+        if route == "/api/photos/stats":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            stats = MEDIA_DB.stats()
+            stats["favorites"] = MEDIA_DB.favorite_count(auth_user)
+            stats["index"] = MEDIA_INDEXER.status()
+            self._send_json(stats)
+            return
+
+        if route == "/api/photos/timeline":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            kind = query.get("kind", ["image"])[0]
+            if kind not in {"image", "video", "audio", "all"}:
+                kind = "image"
+            if kind != "audio" and not self._require_cloud_perm("read"):
+                return
+            search = query.get("q", [""])[0].strip()
+            favorite_only = query.get("favorite", ["0"])[0].lower() in {"1", "true", "yes"}
+            try:
+                before = int(query.get("before", ["0"])[0])
+            except (TypeError, ValueError):
+                before = 0
+            before_path = query.get("before_path", [""])[0]
+            try:
+                limit = int(query.get("limit", ["120"])[0])
+            except (TypeError, ValueError):
+                limit = 120
+            items, next_cursor = MEDIA_DB.timeline(
+                kind=kind,
+                q=search,
+                favorite_user=auth_user,
+                favorite_only=favorite_only,
+                before=before,
+                before_path=before_path,
+                limit=limit,
+            )
+            owned = set() if is_admin else USER_DB.owned_files(auth_user)
+            db_counts = MEDIA_DB.counts()
+            self._send_json(
+                {
+                    "items": [_asset_json(i, owned=owned, is_admin=is_admin) for i in items],
+                    "next": next_cursor,
+                    "counts": db_counts["counts"],
+                    "favorites": MEDIA_DB.favorite_count(auth_user),
+                }
+            )
+            return
+
+        if route == "/api/photos/memories":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            owned = set() if is_admin else USER_DB.owned_files(auth_user)
+            items = MEDIA_DB.memories()
+            self._send_json({"items": [_asset_json(i, owned=owned, is_admin=is_admin) for i in items]})
+            return
+
+        if route == "/api/photos/albums":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            owned = set() if is_admin else USER_DB.owned_files(auth_user)
+            albums = MEDIA_DB.album_list()
+            for album in albums:
+                cover = album.pop("cover_path", None)
+                cover_asset = MEDIA_DB.get_asset(cover) if cover else None
+                album["cover"] = _asset_json(cover_asset, owned=owned, is_admin=is_admin) if cover_asset else None
+            self._send_json({"albums": albums})
+            return
+
+        album_match = re.fullmatch(r"/api/photos/albums/(\d+)", route)
+        if album_match:
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            owned = set() if is_admin else USER_DB.owned_files(auth_user)
+            album = MEDIA_DB.album_get(int(album_match.group(1)))
+            if not album:
+                self._send_json({"error": "Album not found"}, status=404)
+                return
+            album["items"] = [_asset_json(i, owned=owned, is_admin=is_admin) for i in album["items"]]
+            self._send_json({"album": album})
+            return
+
+        if route == "/api/media/continue":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            owned = set() if is_admin else USER_DB.owned_files(auth_user)
+            items = MEDIA_DB.continue_watching(auth_user)
+            self._send_json({"items": [_asset_json(i, owned=owned, is_admin=is_admin) for i in items]})
+            return
+
+        if route == "/api/media/detail":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            rel = query.get("path", [""])[0]
+            try:
+                source = safe_media_path(rel)
+            except PermissionError:
+                self._send_json({"error": "Invalid path"}, status=403)
+                return
+            if not source.is_file():
+                self._send_json({"error": "Not found"}, status=404)
+                return
+            rel = source.relative_to(MEDIA_ROOT).as_posix()
+            asset = MEDIA_DB.get_asset(rel)
+            if asset is None:
+                MEDIA_INDEXER.index_file(source)
+                asset = MEDIA_DB.get_asset(rel)
+            if asset is None:
+                self._send_json({"error": "Not indexed"}, status=404)
+                return
+            asset["favorite"] = MEDIA_DB.is_favorite(auth_user, rel)
+            owned = set() if is_admin else USER_DB.owned_files(auth_user)
+            progress = MEDIA_DB.get_progress(auth_user, rel)
+            payload = _asset_json(asset, owned=owned, is_admin=is_admin)
+            payload["progress"] = progress["position"] if progress else 0
+            self._send_json(payload)
+            return
+
+        if route == "/api/media/subtitles":
+            if not self._is_authenticated():
+                self._send_text("Unauthorized", 401)
+                return
+            rel = query.get("path", [""])[0]
+            try:
+                source = safe_media_path(rel)
+            except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            if not source.is_file() or source.suffix.lower() not in {".srt", ".vtt"}:
+                self._send_text("Not found", 404)
+                return
+            if source.stat().st_size > 4 * 1024 * 1024:
+                self._send_text("Subtitle too large", 413)
+                return
+            try:
+                text = source.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                self._send_text("Not found", 404)
+                return
+            if source.suffix.lower() == ".srt":
+                text = _srt_to_vtt(text)
+            body = text.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/vtt; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+            return
+
+        if route == "/api/admin/library":
+            if not self._require_admin_json():
+                return
+            stats = MEDIA_DB.stats()
+            self._send_json(
+                {
+                    **stats,
+                    "index": MEDIA_INDEXER.status(),
+                    "media_root": str(MEDIA_ROOT),
+                    "thumbs_dir": str(THUMBS_DIR),
+                    "users": USER_DB.count(),
+                }
+            )
+            return
+
         if route == "/api/media":
             if not self._require_auth_json():
                 return
@@ -2045,6 +2434,10 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._send_json({"items": VECTOR_DB.list_docs(kind=kind, limit=limit), "stats": VECTOR_DB.stats()})
             return
 
+        if route.startswith("/thumb/"):
+            self._serve_thumbnail(route[len("/thumb/"):], query)
+            return
+
         if route.startswith("/media/"):
             if not self._is_authenticated():
                 self._send_text("Unauthorized", 401)
@@ -2052,6 +2445,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             try:
                 file_path = safe_media_path(route[len("/media/"):])
             except PermissionError:
+                self._send_text("Forbidden", 403)
+                return
+            if (
+                classify_file(file_path) != "audio"
+                and user_role(self._authenticated_user()) != "admin"
+                and not get_cloud_policy().get("read", True)
+            ):
                 self._send_text("Forbidden", 403)
                 return
             download = query.get("download", ["0"])[0] == "1"
@@ -2067,7 +2467,28 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             except PermissionError:
                 self._send_text("Forbidden", 403)
                 return
+            if (
+                classify_file(file_path) != "audio"
+                and user_role(self._authenticated_user()) != "admin"
+                and not get_cloud_policy().get("read", True)
+            ):
+                self._send_text("Forbidden", 403)
+                return
             self._stream_transcoded_mp4(file_path)
+            return
+
+        has_spa = (DIST_DIR / "index.html").is_file()
+
+        if route in {"/admin-guide", "/admin-guide/"}:
+            self.path = "/admin-guide.html"
+            super().do_GET()
+            return
+
+        if not has_spa and route in HTML_CLEAN_ROUTES:
+            self._send_text(
+                "Frontend bundle not built. Run: npm --prefix frontend-react run build",
+                status=503,
+            )
             return
 
         if route in {"/", "/index.html"}:
@@ -2075,24 +2496,22 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if auth_user:
                 self._redirect("/admin" if user_role(auth_user) == "admin" else "/vault")
                 return
+            self.path = "/index.html"
 
         if route in {"/login", "/login/"}:
             if self._is_authenticated():
                 self._redirect("/admin" if user_role(self._authenticated_user()) == "admin" else "/vault")
                 return
-            self.path = "/login.html"
+            self.path = "/index.html"
 
         if route in {"/admin-login", "/admin-login/"}:
             auth_user = self._authenticated_user()
             if auth_user:
                 self._redirect("/admin" if user_role(auth_user) == "admin" else "/vault")
                 return
-            self.path = "/admin-login.html"
+            self.path = "/index.html"
 
-        if route in {"/admin-guide", "/admin-guide/"}:
-            self.path = "/admin-guide.html"
-
-        if route in {"/admin", "/admin/", "/admin-root", "/admin-root/"}:
+        if route in {"/admin", "/admin/"} or route.startswith("/admin/"):
             auth_user = self._authenticated_user()
             if not auth_user:
                 self._redirect("/admin-login")
@@ -2100,13 +2519,19 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             if user_role(auth_user) != "admin":
                 self._redirect("/vault")
                 return
-            self.path = "/admin-root.html" if route.startswith("/admin-root") else "/admin.html"
+            self.path = "/index.html"
 
-        if route in {"/vault", "/vault/"}:
+        if route in {"/vault", "/vault/", "/drive", "/drive/"}:
             if not self._is_authenticated():
                 self._redirect("/login")
                 return
-            self.path = "/vault.html"
+            self.path = "/index.html"
+
+        if route in {"/music", "/music/"}:
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            self.path = "/index.html"
 
         super().do_GET()
 
@@ -2523,11 +2948,158 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             )
             return
 
-        if route == "/api/media/mkdir":
+        if route == "/api/media/progress":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            try:
+                data = self._read_json_body()
+                rel = str(data.get("path") or "")
+                source = safe_media_path(rel)
+                if not source.is_file():
+                    self._send_json({"error": "File not found"}, status=404)
+                    return
+                if user_role(auth_user) != "admin" and classify_file(source) == "audio":
+                    self._send_json({"ok": True, "read_only": True})
+                    return
+                rel = source.relative_to(MEDIA_ROOT).as_posix()
+                position = max(0.0, float(data.get("position") or 0))
+                duration = max(0.0, float(data.get("duration") or 0))
+                MEDIA_DB.set_progress(auth_user, rel, position, duration)
+                self._send_json({"ok": True})
+            except (ValueError, TypeError, PermissionError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/photos/favorite":
             if not self._require_auth_json():
                 return
             auth_user = self._authenticated_user()
             is_admin = user_role(auth_user) == "admin"
+            try:
+                data = self._read_json_body()
+                rel = str(data.get("path") or "")
+                source = safe_media_path(rel)
+                if not source.is_file():
+                    self._send_json({"error": "File not found"}, status=404)
+                    return
+                if not is_admin:
+                    if classify_file(source) == "audio":
+                        self._send_json({"error": "Music library is read-only for standard users"}, status=403)
+                        return
+                    if not self._require_cloud_perm("update"):
+                        return
+                rel = source.relative_to(MEDIA_ROOT).as_posix()
+                state = MEDIA_DB.toggle_favorite(auth_user, rel)
+                self._send_json({"ok": True, "favorite": state})
+            except (ValueError, PermissionError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/photos/albums":
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            try:
+                data = self._read_json_body()
+                name = str(data.get("name") or "").strip()[:80]
+                if not name:
+                    raise ValueError("Album name is required")
+                if any(a["name"].lower() == name.lower() for a in MEDIA_DB.album_list()):
+                    self._send_json({"error": "An album with that name already exists"}, status=409)
+                    return
+                album = MEDIA_DB.album_create(name, auth_user)
+                self._send_json({"ok": True, "album": album}, status=201)
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        album_action = re.fullmatch(r"/api/photos/albums/(\d+)/(update|delete|items)", route)
+        if album_action:
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            is_admin = user_role(auth_user) == "admin"
+            album_id = int(album_action.group(1))
+            action = album_action.group(2)
+            album = MEDIA_DB.album_get(album_id)
+            if not album:
+                self._send_json({"error": "Album not found"}, status=404)
+                return
+            if not is_admin and album.get("created_by") != auth_user:
+                self._send_json({"error": "You can only modify playlists you created"}, status=403)
+                return
+            try:
+                data = self._read_json_body(max_bytes=512 * 1024)
+                if action == "update":
+                    name = str(data.get("name") or "").strip()[:80]
+                    if not name:
+                        raise ValueError("Album name is required")
+                    MEDIA_DB.album_rename(album_id, name)
+                    self._send_json({"ok": True})
+                elif action == "delete":
+                    MEDIA_DB.album_delete(album_id)
+                    self._send_json({"ok": True})
+                else:
+                    raw_paths = data.get("paths")
+                    if not isinstance(raw_paths, list):
+                        raw_paths = []
+                    paths: list[str] = []
+                    for raw in raw_paths[:500]:
+                        try:
+                            source = safe_media_path(str(raw or ""))
+                        except PermissionError:
+                            continue
+                        if not source.is_file():
+                            continue
+                        rel = source.relative_to(MEDIA_ROOT).as_posix()
+                        if MEDIA_DB.get_asset(rel) is None:
+                            MEDIA_INDEXER.index_file(source)
+                        if MEDIA_DB.get_asset(rel) is not None:
+                            paths.append(rel)
+                    mode = str(data.get("action") or "add").lower()
+                    if mode == "remove":
+                        changed = MEDIA_DB.album_remove_items(album_id, paths)
+                    else:
+                        changed = MEDIA_DB.album_add_items(album_id, paths, auth_user)
+                    self._send_json({"ok": True, "changed": changed})
+            except (ValueError, PermissionError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/policy":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                if not isinstance(data, dict):
+                    raise ValueError("Invalid policy payload")
+                updated = save_cloud_policy(data)
+                self._send_json({"ok": True, "cloud_policy": updated})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if route == "/api/admin/library/scan":
+            if not self._require_admin_json():
+                return
+            started = MEDIA_INDEXER.request_scan()
+            self._send_json({"ok": True, "started": started, "index": MEDIA_INDEXER.status()})
+            return
+
+        if route == "/api/admin/library/thumbs":
+            if not self._require_admin_json():
+                return
+            removed = MEDIA_INDEXER.clear_thumbs()
+            self._send_json({"ok": True, "removed": removed})
+            return
+
+        if route == "/api/media/mkdir":
+            if not self._require_auth_json():
+                return
+            if not self._require_cloud_perm("write"):
+                return
+            auth_user = self._authenticated_user()
             try:
                 data = self._read_json_body()
                 parent_rel = str(data.get("dir", ""))
@@ -2538,28 +3110,22 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     self._send_json({"error": "Parent directory not found"}, status=404)
                     return
                 existed_before = target.exists()
-                if not is_admin and existed_before:
-                    self._send_json(
-                        {"error": "Folder already exists; standard users cannot modify existing folders"},
-                        status=403,
-                    )
+                if target.is_file():
+                    self._send_json({"error": "A file with that name already exists"}, status=409)
                     return
-                target.mkdir(exist_ok=is_admin)
+                target.mkdir(exist_ok=True)
                 created_rel = target.relative_to(MEDIA_ROOT).as_posix()
                 if not existed_before and auth_user:
                     USER_DB.record_folder(created_rel, auth_user)
                 self._send_json({"ok": True, "path": created_rel})
-            except FileExistsError:
-                self._send_json(
-                    {"error": "Folder already exists; standard users cannot modify existing folders"},
-                    status=403,
-                )
             except (ValueError, PermissionError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return
 
         if route == "/api/media/delete":
             if not self._require_auth_json():
+                return
+            if not self._require_cloud_perm("update"):
                 return
             auth_user = self._authenticated_user()
             is_admin = user_role(auth_user) == "admin"
@@ -2573,33 +3139,26 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not target.exists():
                     self._send_json({"error": "Not found"}, status=404)
                     return
+                if not is_admin and target.is_file() and classify_file(target) == "audio":
+                    self._send_json({"error": "Music library is read-only for standard users"}, status=403)
+                    return
                 clean_rel = target.relative_to(MEDIA_ROOT).as_posix()
                 if target.is_dir():
-                    if not is_admin and not USER_DB.is_folder_owner(clean_rel, auth_user):
+                    if not is_admin and _folder_has_audio_items(target):
                         self._send_json(
-                            {"error": "Users can only delete new folders they created"},
-                            status=403,
-                        )
-                        return
-                    if not is_admin and _folder_has_unowned_items(target, auth_user):
-                        self._send_json(
-                            {"error": "Folder contains items you did not create"},
+                            {"error": "Music library is read-only for standard users"},
                             status=403,
                         )
                         return
                     shutil.rmtree(target)
                     USER_DB.delete_folder_tree(clean_rel)
                     VECTOR_DB.delete_prefix(f"file:{clean_rel}/")
+                    MEDIA_DB.remove_prefix(clean_rel)
                 else:
-                    if not is_admin and not USER_DB.is_file_owner(clean_rel, auth_user):
-                        self._send_json(
-                            {"error": "Users can only delete files and folders they created"},
-                            status=403,
-                        )
-                        return
                     target.unlink()
                     USER_DB.delete_file_record(clean_rel)
                     VECTOR_DB.delete(f"file:{clean_rel}")
+                    MEDIA_DB.remove_prefix(clean_rel)
                 self._send_json({"ok": True})
             except (ValueError, PermissionError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
@@ -2607,6 +3166,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         if route == "/api/media/rename":
             if not self._require_auth_json():
+                return
+            if not self._require_cloud_perm("update"):
                 return
             auth_user = self._authenticated_user()
             is_admin = user_role(auth_user) == "admin"
@@ -2620,20 +3181,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 if not src.exists():
                     self._send_json({"error": "Item not found"}, status=404)
                     return
-                clean_rel = src.relative_to(MEDIA_ROOT).as_posix()
+                if not is_admin and src.is_file() and classify_file(src) == "audio":
+                    self._send_json({"error": "Music library is read-only for standard users"}, status=403)
+                    return
                 was_dir = src.is_dir()
-                if was_dir:
-                    if not is_admin and not USER_DB.is_folder_owner(clean_rel, auth_user):
-                        self._send_json(
-                            {"error": "Users can only rename folders they created"},
-                            status=403,
-                        )
-                        return
-                elif not is_admin and not USER_DB.is_file_owner(clean_rel, auth_user):
-                    self._send_json(
-                        {"error": "Users can only rename files they created"},
-                        status=403,
-                    )
+                if was_dir and not is_admin and _folder_has_audio_items(src):
+                    self._send_json({"error": "Music library is read-only for standard users"}, status=403)
                     return
                 dest = src.with_name(new_name)
                 if safe_media_path(dest.relative_to(MEDIA_ROOT).as_posix()) != dest:
@@ -2651,6 +3204,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/media/move":
             if not self._require_auth_json():
                 return
+            if not self._require_cloud_perm("update"):
+                return
             auth_user = self._authenticated_user()
             is_admin = user_role(auth_user) == "admin"
             try:
@@ -2658,6 +3213,23 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 raw_paths = data.get("paths")
                 if not isinstance(raw_paths, list):
                     raw_paths = [data.get("path") or ""]
+                if not is_admin:
+                    for raw_item in raw_paths:
+                        src = safe_media_path(str(raw_item or ""))
+                        if not src.exists():
+                            continue
+                        if src.is_file() and classify_file(src) == "audio":
+                            self._send_json(
+                                {"error": "Music library is read-only for standard users"},
+                                status=403,
+                            )
+                            return
+                        if src.is_dir() and _folder_has_audio_items(src):
+                            self._send_json(
+                                {"error": "Music library is read-only for standard users"},
+                                status=403,
+                            )
+                            return
                 dest_dir = str(data.get("dest_dir") or "")
                 new_folder = str(data.get("new_folder") or "")
                 status, payload = _perform_move_items(
@@ -2667,7 +3239,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                     new_folder,
                     allow_hidden=False,
                     block_hidden=True,
-                    restrict_new_folder_existing=not is_admin,
+                    restrict_new_folder_existing=False,
                     auth_user=auth_user,
                 )
                 self._send_json(payload, status=status)
@@ -2678,13 +3250,22 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if route == "/api/media/upload":
             if not self._require_auth_json():
                 return
+            if not self._require_cloud_perm("write"):
+                return
             auth_user = self._authenticated_user()
+            upload_name = query.get("name", [""])[0]
+            if user_role(auth_user) != "admin" and classify_file(Path(upload_name)) == "audio":
+                self._send_json(
+                    {"error": "Music library is read-only for standard users"},
+                    status=403,
+                )
+                return
             self._handle_upload(
                 MEDIA_ROOT,
                 query.get("dir", [""])[0],
-                query.get("name", [""])[0],
+                upload_name,
                 allow_hidden=False,
-                restrict_existing=(user_role(auth_user) != "admin"),
+                restrict_existing=False,
                 auth_user=auth_user,
             )
             return
@@ -2781,8 +3362,9 @@ class SecureThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def main() -> None:
-    if not PUBLIC_DIR.is_dir():
-        raise FileNotFoundError(f"Static directory missing: {PUBLIC_DIR}")
+    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
+    if not DIST_DIR.is_dir() and not PUBLIC_DIR.is_dir():
+        raise FileNotFoundError(f"Static directory missing: {DIST_DIR}")
 
     def _handle_sigterm(_signum, _frame):
         sys.exit(0)
@@ -2790,6 +3372,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_sigterm)
 
     MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+    THUMBS_DIR.mkdir(parents=True, exist_ok=True)
+    MEDIA_INDEXER.request_scan()
     threading.Thread(
         target=VECTOR_DB.sync_vault,
         args=(MEDIA_ROOT, classify_file),
@@ -2811,7 +3395,7 @@ def main() -> None:
             )
             sys.exit(1)
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
-    print(f"Static root: {PUBLIC_DIR}", flush=True)
+    print(f"Static root: {DIST_DIR if DIST_DIR.is_dir() else PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
     print(f"Admin root:  {ADMIN_ROOT}", flush=True)
     vec_info = getattr(VECTOR_DB, "safe_url", None) or str(VECTOR_DB_PATH)
@@ -2826,6 +3410,7 @@ def main() -> None:
         server.server_close()
         VECTOR_DB.close()
         USER_DB.close()
+        MEDIA_DB.close()
 
 
 if __name__ == "__main__":

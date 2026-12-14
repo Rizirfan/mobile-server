@@ -10,6 +10,10 @@ __pycache__/
 .cloudflared/
 .tunnel_url
 .session_secret
+cloud_policy.json
+node_modules/
+frontend-react/node_modules/
+.thumbs/
 pb_data/
 pocketbase
 pocketbase.exe

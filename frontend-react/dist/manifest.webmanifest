@@ -1,13 +1,15 @@
 {
+  "id": "/",
   "name": "PocketNode",
   "short_name": "PocketNode",
-  "description": "Personal pocket cloud and media vault",
+  "description": "Personal Cloud Drive, Music Player & Admin Console",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#f8fafc",
-  "theme_color": "#2563eb",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0066FF",
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -36,15 +38,21 @@
   ],
   "shortcuts": [
     {
-      "name": "User Vault",
-      "short_name": "Vault",
-      "url": "/vault.html",
+      "name": "Cloud Drive",
+      "short_name": "Drive",
+      "url": "/vault",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Admin Console",
+      "name": "Music Player",
+      "short_name": "Music",
+      "url": "/music",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Admin Panel",
       "short_name": "Admin",
-      "url": "/admin.html",
+      "url": "/admin",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]

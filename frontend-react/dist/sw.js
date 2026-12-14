@@ -1,29 +1,16 @@
-const CACHE_NAME = "pocketnode-shell-v17";
-const SHELL_ASSETS = [
+const CACHE_NAME = "pocketnode-pwa-v1";
+const PRECACHE_URLS = [
   "/",
-  "/index.html",
-  "/login.html",
-  "/admin-login.html",
-  "/admin-guide.html",
-  "/vault.html",
-  "/admin.html",
-  "/admin-root.html",
-  "/styles.css",
-  "/player-redesign.css",
-  "/api.js",
-  "/player.js",
-  "/vault.js",
-  "/admin.js",
-  "/admin-root.js",
   "/manifest.webmanifest",
   "/icons/icon.svg",
   "/icons/icon-192.png",
-  "/icons/icon-512.png"
+  "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -42,9 +29,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/media/") ||
+    url.pathname.startsWith("/thumb/") ||
     url.pathname.startsWith("/stream/") ||
     url.pathname === "/pb" ||
     url.pathname.startsWith("/pb/") ||
@@ -53,12 +42,27 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("/", copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req, { ignoreSearch: true }).then((m) => m || caches.match("/")))
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(req)
       .then((res) => {
         if (res && res.ok && res.type === "basic") {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
         }
         return res;
       })

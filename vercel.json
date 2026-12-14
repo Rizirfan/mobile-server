@@ -1,14 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "outputDirectory": "public",
+  "framework": "vite",
+  "buildCommand": "npm --prefix frontend-react ci && npm --prefix frontend-react run build && cp public/config.js frontend-react/dist/config.js",
+  "outputDirectory": "frontend-react/dist",
   "rewrites": [
-    { "source": "/login", "destination": "/login.html" },
-    { "source": "/vault", "destination": "/vault.html" },
-    { "source": "/admin", "destination": "/admin.html" },
-    { "source": "/admin-root", "destination": "/admin-root.html" },
-    { "source": "/admin-login", "destination": "/admin-login.html" },
-    { "source": "/admin-guide", "destination": "/admin-guide.html" }
+    { "source": "/admin-guide", "destination": "/admin-guide.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/admin-login", "destination": "/index.html" },
+    { "source": "/vault", "destination": "/index.html" },
+    { "source": "/drive", "destination": "/index.html" },
+    { "source": "/music", "destination": "/index.html" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/admin/(.*)", "destination": "/index.html" }
   ],
   "headers": [
     {
@@ -31,12 +34,6 @@
       ]
     },
     {
-      "source": "/api.js",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
       "source": "/sw.js",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
@@ -50,36 +47,6 @@
     },
     {
       "source": "/index.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/login.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/vault.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/admin.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/admin-root.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/admin-login.html",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
       ]
