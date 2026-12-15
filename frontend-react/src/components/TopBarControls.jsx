@@ -5,37 +5,38 @@ import { useAuth } from "@/lib/auth";
 import { usePwa } from "@/lib/pwa";
 import { APP_THEMES } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { AnimatedMenu } from "@/components/ui";
 
 export function ModeSwitcher({ current, theme = APP_THEMES.cloud }) {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
 
   const items = [
-    { id: "drive", label: "Cloud Drive", path: "/vault" },
-    { id: "music", label: "Music Player", path: "/music" },
-    ...(isAdmin ? [{ id: "admin", label: "Admin Panel", path: "/admin" }] : []),
+    { id: "drive", label: "Cloud Drive", short: "Drive", path: "/vault" },
+    { id: "music", label: "Music Player", short: "Music", path: "/music" },
+    ...(isAdmin ? [{ id: "admin", label: "Admin Panel", short: "Admin", path: "/admin" }] : []),
   ];
 
   return (
-    <div
-      className="hidden sm:flex items-center p-1 rounded-xl border border-white/70 backdrop-blur-md shadow-2xs"
-      style={{ backgroundColor: theme.searchBg }}
-    >
+    <div className="hidden sm:flex items-center gap-0.5" role="tablist" aria-label="Switch workspace">
       {items.map((item) => {
         const active = current === item.id;
         return (
           <button
             key={item.id}
             type="button"
+            role="tab"
+            aria-selected={active}
+            title={item.label}
             onClick={() => navigate(item.path)}
-            style={active ? { color: theme.accent } : undefined}
-            className={`px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-all cursor-pointer ${
+            className={`h-8 px-2.5 rounded text-[13px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
               active
-                ? "bg-white/95 shadow-xs"
-                : "text-[#0B0F19]/65 hover:text-[#0B0F19]"
+                ? "bg-white/10 text-white shadow-[inset_0_-2px_0_#FF9900]"
+                : "text-[#C3CFDA] hover:bg-white/5 hover:text-white"
             }`}
           >
-            {item.label}
+            <span className="md:hidden">{item.short}</span>
+            <span className="hidden md:inline">{item.label}</span>
           </button>
         );
       })}
@@ -54,10 +55,10 @@ export function MobileModeBar({ current, theme = APP_THEMES.cloud, onSelect }) {
   ];
 
   return (
-    <div className="sm:hidden px-3 pb-3">
+    <div className="sm:hidden px-3 pb-2">
       <div
-        style={{ backgroundColor: theme.searchBg }}
-        className="p-1 rounded-xl border border-white/80 backdrop-blur-md flex items-center gap-1 shadow-2xs"
+        style={{ backgroundColor: "rgba(15, 23, 42, 0.05)" }}
+        className="p-0.5 rounded flex items-center gap-1"
       >
         {items.map((item) => {
           const active = current === item.id;
@@ -66,22 +67,23 @@ export function MobileModeBar({ current, theme = APP_THEMES.cloud, onSelect }) {
             <button
               key={item.id}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => {
                 onSelect?.();
                 navigate(item.path);
               }}
               style={
                 active
-                  ? { background: theme.accentGradient }
+                  ? { backgroundColor: "#FFFFFF", color: theme.accent }
                   : undefined
               }
-              className={`flex-1 py-2 px-2 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`flex-1 h-8 px-1.5 rounded text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 active
-                  ? "text-white shadow-xs"
-                  : "text-[#0B0F19]/75 hover:bg-white/60 hover:text-[#0B0F19]"
+                  ? "shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+                  : "text-[#616161] hover:text-[#242424]"
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className="w-4 h-4 shrink-0" />
               <span>{item.label}</span>
             </button>
           );
@@ -123,70 +125,75 @@ export function ProfileDropdown({ serverInfo, theme = APP_THEMES.cloud }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 focus:outline-none group cursor-pointer"
+        className="min-h-10 min-w-10 px-2 rounded-md flex items-center justify-center gap-2 hover:bg-white/10 focus:outline-none cursor-pointer transition-colors"
         title="Account Profile"
+        aria-label="Account Profile"
       >
         <div
-          style={{ background: theme.avatarBg }}
-          className="w-9 h-9 rounded-full text-white font-semibold text-[15px] flex items-center justify-center shadow-sm ring-2 ring-white/80 transition-all"
+          style={{ backgroundColor: theme.avatarBg }}
+          className="w-8 h-8 rounded-full text-white font-semibold text-[14px] flex items-center justify-center shrink-0"
         >
           {initial}
         </div>
-        <ChevronDown className="w-4 h-4 text-[#0B0F19]/70 hidden sm:block" />
+        <ChevronDown className="w-4 h-4 text-[#C3CFDA] hidden sm:block" />
       </button>
 
-      {open && (
-        <div className="absolute right-0 mt-2.5 w-60 bg-white/90 backdrop-blur-xl rounded-2xl shadow-xl border border-gray-200/80 py-2 z-50">
-          <div className="px-4 py-2.5 border-b border-gray-100">
-            <div className="text-[14px] font-semibold text-[#0B0F19] truncate">
+      <AnimatedMenu
+        open={open}
+        placement="top-right"
+        className="absolute right-0 mt-2 w-64 surface-elevated rounded-md p-2 z-50 space-y-2"
+      >
+          <div className="px-4 py-2 border-b border-black/[0.06] text-left">
+            <div className="text-[14px] font-semibold text-[#242424] truncate">
               {user || "User"} {isAdmin ? "(Admin)" : ""}
             </div>
-            <div className="text-[12px] text-gray-500 capitalize">
-              PocketNode · {role || "user"}
+            <div className="text-[12px] text-[#616161] capitalize mt-1">
+              PocketNode ({role || "user"})
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              navigate("/vault");
-            }}
-            className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-50/90 flex items-center gap-2.5 cursor-pointer"
-          >
-            <Folder className="w-4 h-4 text-gray-500" />
-            <span>Cloud Drive</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              navigate("/music");
-            }}
-            className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-50/90 flex items-center gap-2.5 cursor-pointer"
-          >
-            <Music className="w-4 h-4 text-gray-500" />
-            <span>Music Player</span>
-          </button>
-
-          {isAdmin && (
+          <div className="space-y-1">
             <button
               type="button"
               onClick={() => {
                 setOpen(false);
-                navigate("/admin");
+                navigate("/vault");
               }}
-              className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-50/90 flex items-center gap-2.5 cursor-pointer"
+              className="w-full min-h-10 text-left px-4 rounded-md text-[14px] font-medium text-[#242424] hover:bg-[#F5F5F5] flex items-center gap-2 cursor-pointer transition-colors"
             >
-              <LayoutDashboard className="w-4 h-4 text-gray-500" />
-              <span>Admin Panel</span>
+              <Folder className="w-4 h-4 text-[#616161] shrink-0" />
+              <span>Cloud Drive</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate("/music");
+              }}
+              className="w-full min-h-10 text-left px-4 rounded-md text-[14px] font-medium text-[#242424] hover:bg-[#F5F5F5] flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <Music className="w-4 h-4 text-[#616161] shrink-0" />
+              <span>Music Player</span>
+            </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  navigate("/admin");
+                }}
+                className="w-full min-h-10 text-left px-4 rounded-md text-[14px] font-medium text-[#242424] hover:bg-[#F5F5F5] flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <LayoutDashboard className="w-4 h-4 text-[#616161] shrink-0" />
+                <span>Admin Panel</span>
+              </button>
+            )}
+          </div>
 
           {!isStandalone && (
-            <>
-              <div className="border-t border-gray-100 my-1" />
+            <div className="border-t border-black/[0.06] pt-2">
               <button
                 type="button"
                 onClick={() => {
@@ -194,46 +201,45 @@ export function ProfileDropdown({ serverInfo, theme = APP_THEMES.cloud }) {
                   promptInstall();
                 }}
                 style={{ color: theme.accent }}
-                className="w-full text-left px-4 py-2 text-[13.5px] font-medium hover:bg-gray-50/90 flex items-center gap-2.5 cursor-pointer"
+                className="w-full min-h-10 text-left px-4 rounded-md text-[14px] font-medium hover:bg-[#F5F5F5] flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 shrink-0" />
                 <span>Install App</span>
               </button>
-            </>
+            </div>
           )}
 
           {serverInfo && (
-            <>
-              <div className="border-t border-gray-100 my-1" />
+            <div className="border-t border-black/[0.06] pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setOpen(false);
                   showToast(
-                    `Server Online (${serverInfo.system || "Host"} · ${serverInfo.arch || "ARM"})`,
+                    `Server Online (${serverInfo.system || "Host"}, ${serverInfo.arch || "ARM"})`,
                     "success"
                   );
                 }}
                 style={{ color: theme.accent }}
-                className="w-full text-left px-4 py-2 text-[13.5px] font-medium hover:bg-gray-50/90 flex items-center gap-2.5 cursor-pointer"
+                className="w-full min-h-10 text-left px-4 rounded-md text-[14px] font-medium hover:bg-[#F5F5F5] flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Activity className="w-4 h-4" />
+                <Activity className="w-4 h-4 shrink-0" />
                 <span>Server Info</span>
               </button>
-            </>
+            </div>
           )}
 
-          <div className="border-t border-gray-100 my-1" />
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full text-left px-4 py-2 text-[13.5px] text-red-600 font-medium hover:bg-red-50 flex items-center gap-2.5 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sign Out</span>
-          </button>
-        </div>
-      )}
+          <div className="border-t border-black/[0.06] pt-2">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full min-h-10 text-left px-4 rounded-md text-[14px] text-red-600 font-medium hover:bg-red-50 flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+      </AnimatedMenu>
     </div>
   );
 }

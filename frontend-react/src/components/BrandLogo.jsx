@@ -1,21 +1,21 @@
 import React from "react";
 
-export function CloudLogo({ className = "w-9 h-9" }) {
+export function CloudLogo({ className = "w-8 h-8" }) {
   return (
     <img
       src="/icons/icon.svg"
       alt="PocketNode"
-      className={`${className} rounded-xl object-contain shrink-0 shadow-xs`}
+      className={`${className} rounded-md object-contain shrink-0`}
     />
   );
 }
 
-export function MusicLogo({ className = "w-9 h-9" }) {
+export function MusicLogo({ className = "w-8 h-8" }) {
   return (
     <img
-      src="/icons/icon.svg"
+      src="/icons/music.svg"
       alt="PocketNode Music"
-      className={`${className} rounded-xl object-contain shrink-0 shadow-xs`}
+      className={`${className} rounded-md object-contain shrink-0`}
     />
   );
 }

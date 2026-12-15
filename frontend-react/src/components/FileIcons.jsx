@@ -7,7 +7,7 @@ export function FileTypeIcon({ file, size = "md" }) {
   useEffect(() => {
     setImgFailed(false);
   }, [file?.path, file?.modified]);
-  const dim = size === "lg" ? "w-12 h-12" : "w-8 h-8";
+  const dim = size === "lg" ? "w-10 h-10" : "w-8 h-8";
   const name = (file.name || "").toLowerCase();
 
   if (file.isDir || file.kind === "folder") {
@@ -42,7 +42,7 @@ export function FileTypeIcon({ file, size = "md" }) {
       );
     }
     return (
-      <div className={`${dim} rounded-lg bg-sky-50 text-[#0066FF] flex items-center justify-center shrink-0 text-[10px] font-bold`}>
+      <div className={`${dim} rounded-lg bg-sky-50 text-[#0F6CBD] flex items-center justify-center shrink-0 text-[10px] font-bold`}>
         IMG
       </div>
     );
@@ -71,7 +71,7 @@ export function FileTypeIcon({ file, size = "md" }) {
       );
     }
     return (
-      <div className={`${dim} rounded-lg bg-blue-50 text-[#0066FF] flex items-center justify-center shrink-0`}>
+      <div className={`${dim} rounded-lg bg-blue-50 text-[#0F6CBD] flex items-center justify-center shrink-0`}>
         <Music className={size === "lg" ? "w-6 h-6" : "w-4 h-4"} />
       </div>
     );
@@ -127,7 +127,7 @@ export function FileTypeIcon({ file, size = "md" }) {
   }
 
   return (
-    <div className={`${dim} rounded-lg bg-blue-50 text-[#0066FF] flex items-center justify-center shrink-0`}>
+    <div className={`${dim} rounded-lg bg-blue-50 text-[#0F6CBD] flex items-center justify-center shrink-0`}>
       <FileText className={size === "lg" ? "w-6 h-6" : "w-5 h-5"} />
     </div>
   );

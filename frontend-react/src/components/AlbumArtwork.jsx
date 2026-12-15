@@ -29,218 +29,353 @@ export function TrackArtwork({
   return <AlbumArtwork artKey={track?.artKey || fallbackKey} className={className} />;
 }
 
+/**
+ * Fallback cover art for tracks/playlists without real artwork.
+ * Photographic-style generated covers (rich gradients, light glow,
+ * bokeh, film grain, vignette) so the player looks like real album
+ * art instead of flat cartoon illustration. All use slice-fit so
+ * they fill both square and 16/10 containers like a photo would.
+ */
 export function AlbumArtwork({ artKey = "dieForYou", className = "w-full h-full object-cover art-card-img" }) {
   const uid = useId().replace(/:/g, "");
+  const grainId = `grain-${uid}`;
+  const vigId = `vig-${uid}`;
+  const blurId = `blur-${uid}`;
+  const softId = `blurs-${uid}`;
+
+  const grain = (
+    <>
+      <filter id={grainId} x="0%" y="0%" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch" />
+        <feColorMatrix type="saturate" values="0" />
+      </filter>
+      <filter id={blurId} x="-60%" y="-60%" width="220%" height="220%">
+        <feGaussianBlur stdDeviation="10" />
+      </filter>
+      <filter id={softId} x="-20%" y="-20%" width="140%" height="140%">
+        <feGaussianBlur stdDeviation="2.5" />
+      </filter>
+      <radialGradient id={vigId} cx="50%" cy="42%" r="78%">
+        <stop offset="62%" stop-color="#000000" stop-opacity="0" />
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.38" />
+      </radialGradient>
+    </>
+  );
+
+  const finish = (
+    <>
+      <rect width="400" height="400" filter={`url(#${grainId})`} opacity="0.14" />
+      <rect width="400" height="400" fill={`url(#${vigId})`} />
+    </>
+  );
+
+  const slice = "xMidYMid slice";
 
   if (artKey === "doIWannaKnow") {
+    // Studio waveform on near-black, like a voice-memo / DAW capture.
+    const bars = [26, 44, 62, 38, 78, 118, 92, 150, 108, 66, 128, 172, 96, 58, 140, 184, 122, 74, 104, 54, 88, 42, 64, 30];
+    const waveId = `wave-${uid}`;
     return (
-      <svg viewBox="0 0 200 200" className={className} xmlns="http://www.w3.org/2000/svg">
-        <rect width="200" height="200" fill="#0B0B0D" />
-        <path
-          d="M0 100 L14 100 L18 92 L22 108 L26 88 L30 112 L34 84 L38 116 L42 80 L46 120 L50 78 L54 122 L58 80 L62 120 L66 85 L70 115 L74 90 L78 110 L82 95 L86 105 L90 92 L95 116 L100 84 L105 116 L110 92 L114 105 L118 95 L122 110 L126 90 L130 115 L134 85 L138 120 L142 80 L146 122 L150 78 L154 120 L158 80 L162 116 L166 84 L170 112 L174 88 L178 108 L182 92 L186 100 L200 100"
-          fill="none"
-          stroke="#F8FAFC"
-          strokeWidth="2.4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          {grain}
+          <linearGradient id={waveId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="100%" stop-color="#9A9AA3" />
+          </linearGradient>
+        </defs>
+        <rect width="400" height="400" fill="#0A0A0C" />
+        {[80, 140, 200, 260, 320].map((y) => (
+          <line key={y} x1="0" y1={y} x2="400" y2={y} stroke="#FFFFFF" stroke-opacity="0.05" strokeWidth="1" />
+        ))}
+        <g fill={`url(#${waveId})`} opacity="0.55" filter={`url(#${blurId})`}>
+          {bars.map((h, i) => (
+            <rect key={i} x={22 + i * 15.5} y={200 - h / 2} width="7" height={h} rx="3.5" />
+          ))}
+        </g>
+        <g fill={`url(#${waveId})`}>
+          {bars.map((h, i) => (
+            <rect key={i} x={22 + i * 15.5} y={200 - h / 2} width="7" height={h} rx="3.5" />
+          ))}
+        </g>
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "sweaterWeather") {
-    const gradId = `beachSky-${uid}`;
+    // Beach sunset: warm sky, low sun glow, light shimmering on the sea.
+    const skyId = `beach-${uid}`;
+    const sunId = `beachSun-${uid}`;
     return (
-      <svg viewBox="0 0 200 200" className={className} xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8FA8BE" />
-            <stop offset="45%" stopColor="#D9C3B4" />
-            <stop offset="72%" stopColor="#F3C69F" />
-            <stop offset="100%" stopColor="#7B8FA6" />
+          {grain}
+          <linearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#7FA8C9" />
+            <stop offset="42%" stop-color="#E8B48C" />
+            <stop offset="58%" stop-color="#DB9268" />
+            <stop offset="64%" stop-color="#A96A58" />
+            <stop offset="72%" stop-color="#66798A" />
+            <stop offset="100%" stop-color="#42586B" />
           </linearGradient>
+          <radialGradient id={sunId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#FFF3D6" stop-opacity="0.95" />
+            <stop offset="35%" stop-color="#FFD9A0" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#FFD9A0" stop-opacity="0" />
+          </radialGradient>
         </defs>
-        <rect width="200" height="145" fill={`url(#${gradId})`} />
-        <ellipse cx="105" cy="128" rx="45" ry="12" fill="#FFE7C7" opacity="0.75" />
-        <rect y="142" width="200" height="58" fill="#64788E" />
-        <path d="M0 152 Q50 149 100 153 T200 151" stroke="#CBD5E1" strokeWidth="1.5" fill="none" opacity="0.65" />
-        <path d="M0 166 Q60 163 120 167 T200 165" stroke="#E2E8F0" strokeWidth="1.2" fill="none" opacity="0.5" />
-        <path d="M0 182 Q70 179 140 183 T200 181" stroke="#F8FAFC" strokeWidth="1.5" fill="none" opacity="0.45" />
+        <rect width="400" height="400" fill={`url(#${skyId})`} />
+        <circle cx="200" cy="252" r="120" fill={`url(#${sunId})`} />
+        <circle cx="200" cy="252" r="24" fill="#FFF6E0" opacity="0.95" />
+        <g stroke="#FFE9C4" stroke-linecap="round" filter={`url(#${softId})`}>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <line
+              key={i}
+              x1={168 + (i % 3) * 14}
+              y1={272 + i * 15}
+              x2={232 - (i % 2) * 18}
+              y2={272 + i * 15}
+              strokeWidth="5"
+              opacity={0.65 - i * 0.06}
+            />
+          ))}
+        </g>
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "getLucky") {
-    const silverId = `silver-${uid}`;
-    const goldId = `gold-${uid}`;
+    // Top-down vinyl record: grooves, gold label, soft sheen.
+    const labelId = `vinylLabel-${uid}`;
+    const sheenId = `vinylSheen-${uid}`;
     return (
-      <svg viewBox="0 0 200 200" className={className} xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <linearGradient id={silverId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#E2E8F0" />
-            <stop offset="50%" stopColor="#94A3B8" />
-            <stop offset="100%" stopColor="#475569" />
-          </linearGradient>
-          <linearGradient id={goldId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#FDE68A" />
-            <stop offset="50%" stopColor="#D97706" />
-            <stop offset="100%" stopColor="#78350F" />
+          {grain}
+          <radialGradient id={labelId} cx="38%" cy="32%" r="80%">
+            <stop offset="0%" stop-color="#F6C453" />
+            <stop offset="70%" stop-color="#D99A26" />
+            <stop offset="100%" stop-color="#B57A14" />
+          </radialGradient>
+          <linearGradient id={sheenId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14" />
+            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0" />
+            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.10" />
           </linearGradient>
         </defs>
-        <rect width="200" height="200" fill="#090A0F" />
-        <path d="M100 32 C64 32 48 60 48 96 C48 134 66 164 100 168 L100 32 Z" fill={`url(#${silverId})`} />
-        <path d="M54 84 L100 84 L100 104 L56 104 C53 97 53 90 54 84 Z" fill="#0F172A" />
-        <path d="M60 89 L96 89" stroke="#38BDF8" strokeWidth="2" opacity="0.8" />
-        <path d="M100 32 C136 32 152 60 152 96 C152 134 134 164 100 168 L100 32 Z" fill={`url(#${goldId})`} />
-        <path d="M100 72 C126 72 144 82 146 104 C144 124 126 132 100 132 Z" fill="#090A0F" />
-        <path d="M104 92 Q122 92 136 98" stroke="#FBBF24" strokeWidth="2.5" fill="none" />
-        <path d="M104 104 Q120 104 133 109" stroke="#F43F5E" strokeWidth="2" fill="none" />
-        <line x1="100" y1="28" x2="100" y2="172" stroke="#090A0F" strokeWidth="2" />
+        <rect width="400" height="400" fill="#141114" />
+        <circle cx="200" cy="200" r="172" fill="#0B0B0D" />
+        {[158, 146, 134, 122, 110, 98, 88].map((r) => (
+          <circle key={r} cx="200" cy="200" r={r} fill="none" stroke="#FFFFFF" strokeOpacity="0.09" strokeWidth="1.5" />
+        ))}
+        <circle cx="200" cy="200" r="172" fill={`url(#${sheenId})`} />
+        <circle cx="200" cy="200" r="56" fill={`url(#${labelId})`} />
+        <circle cx="200" cy="200" r="56" fill="none" stroke="#8A5E0E" strokeOpacity="0.45" strokeWidth="1.5" />
+        <circle cx="200" cy="200" r="9" fill="#141114" />
+        <circle cx="200" cy="200" r="9" fill="none" stroke="#5C4A22" strokeWidth="1.5" />
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "blindingLights") {
-    const radId = `neonCyan-${uid}`;
+    // Neon night bokeh: blurred pink/cyan city lights, no figures.
+    const bgId = `neonBg-${uid}`;
+    const glowId = `neonGlow-${uid}`;
+    const bokeh = [
+      [70, 90, 34, "#FF2D78"], [330, 70, 26, "#22D3EE"], [280, 150, 44, "#FF5C8A"],
+      [110, 210, 22, "#7DD3FC"], [350, 250, 30, "#FF2D78"], [60, 300, 40, "#22D3EE"],
+      [190, 60, 18, "#FFFFFF"], [300, 330, 24, "#F472B6"], [140, 340, 16, "#22D3EE"],
+      [230, 230, 14, "#FFFFFF"],
+    ];
     return (
-      <svg viewBox="0 0 200 200" className={className} xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <radialGradient id={radId} cx="50%" cy="45%" r="60%">
-            <stop offset="0%" stopColor="#38BDF8" />
-            <stop offset="55%" stopColor="#0284C7" />
-            <stop offset="100%" stopColor="#0C4A6E" />
+          {grain}
+          <linearGradient id={bgId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#0A0E2A" />
+            <stop offset="70%" stop-color="#101736" />
+            <stop offset="100%" stop-color="#05060F" />
+          </linearGradient>
+          <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#FF2D78" stop-opacity="0.5" />
+            <stop offset="100%" stop-color="#FF2D78" stop-opacity="0" />
           </radialGradient>
         </defs>
-        <rect width="200" height="200" fill={`url(#${radId})`} />
-        <path
-          d="M48 200 C50 162 66 150 84 145 L84 128 C74 120 70 106 70 90 C70 68 82 54 100 54 C118 54 130 68 130 90 C130 106 126 120 116 128 L116 145 C134 150 150 162 152 200 Z"
-          fill="#07192C"
-        />
-        <circle cx="82" cy="64" r="14" fill="#07192C" />
-        <circle cx="118" cy="64" r="14" fill="#07192C" />
-        <circle cx="100" cy="54" r="16" fill="#07192C" />
+        <rect width="400" height="400" fill={`url(#${bgId})`} />
+        <circle cx="200" cy="190" r="180" fill={`url(#${glowId})`} />
+        <g filter={`url(#${blurId})`}>
+          {bokeh.map(([cx, cy, r, fill], i) => (
+            <circle key={i} cx={cx} cy={cy} r={r} fill={fill} opacity="0.55" />
+          ))}
+        </g>
+        <rect y="330" width="400" height="70" fill="#000000" opacity="0.45" filter={`url(#${blurId})`} />
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "chillVibes") {
+    // Warm sunset over layered hills, photographic duotone.
+    const skyId = `chillSky-${uid}`;
+    const sunId = `chillSun-${uid}`;
     return (
-      <svg viewBox="0 0 240 160" className={className} xmlns="http://www.w3.org/2000/svg">
-        <rect x="0" y="0" width="120" height="80" fill="#7C5E48" />
-        <polygon points="60,22 36,75 84,75" fill="#291D16" />
-        <circle cx="60" cy="24" r="8" fill="#FDE68A" opacity="0.7" />
-        <rect x="120" y="0" width="120" height="80" fill="#6488A6" />
-        <polygon points="180,26 150,76 210,76" fill="#1E293B" />
-        <rect x="0" y="80" width="120" height="80" fill="#D99B66" />
-        <path d="M0 132 Q60 120 120 135 L120 160 L0 160 Z" fill="#3F2E21" />
-        <rect x="120" y="80" width="120" height="80" fill="#3B4252" />
-        <circle cx="180" cy="115" r="22" fill="#EBCB8B" opacity="0.4" />
-        <line x1="120" y1="0" x2="120" y2="160" stroke="#FFF" strokeWidth="1.5" opacity="0.4" />
-        <line x1="0" y1="80" x2="240" y2="80" stroke="#FFF" strokeWidth="1.5" opacity="0.4" />
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          {grain}
+          <linearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#7C4A63" />
+            <stop offset="45%" stop-color="#D96C57" />
+            <stop offset="72%" stop-color="#F2A65A" />
+            <stop offset="100%" stop-color="#F7C873" />
+          </linearGradient>
+          <radialGradient id={sunId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#FFF1CF" stop-opacity="0.95" />
+            <stop offset="100%" stop-color="#FFF1CF" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="400" height="400" fill={`url(#${skyId})`} />
+        <circle cx="200" cy="262" r="130" fill={`url(#${sunId})`} />
+        <path d="M0 252 Q120 218 240 244 T400 236 V400 H0 Z" fill="#6E3B4E" opacity="0.75" filter={`url(#${softId})`} />
+        <path d="M0 296 Q140 264 260 288 T400 282 V400 H0 Z" fill="#3E2438" opacity="0.92" filter={`url(#${softId})`} />
+        <path d="M0 340 Q160 314 400 338 V400 H0 Z" fill="#1D1220" />
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "focus") {
-    const focusId = `focusSky-${uid}`;
+    // Calm dawn over water: teal sky, soft mountain layers, shimmer.
+    const skyId = `focusSky-${uid}`;
     return (
-      <svg viewBox="0 0 240 160" className={className} xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <linearGradient id={focusId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#93B0C8" />
-            <stop offset="65%" stopColor="#D7E2EC" />
-            <stop offset="100%" stopColor="#5B7894" />
+          {grain}
+          <linearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#C9E6EC" />
+            <stop offset="55%" stop-color="#7FB0C4" />
+            <stop offset="64%" stop-color="#4E7E99" />
+            <stop offset="100%" stop-color="#1E4159" />
           </linearGradient>
         </defs>
-        <rect width="240" height="160" fill={`url(#${focusId})`} />
-        <polygon points="145,42 82,115 215,115" fill="#2A4359" />
-        <polygon points="145,42 128,63 140,61 146,68 154,60 163,64" fill="#F8FAFC" />
-        <polygon points="75,78 20,115 130,115" fill="#46637D" />
-        <rect y="114" width="240" height="46" fill="#3E5C76" />
-        <polygon points="145,152 105,114 185,114" fill="#243B4E" opacity="0.45" />
+        <rect width="400" height="400" fill={`url(#${skyId})`} />
+        <circle cx="292" cy="118" r="52" fill="#FFFFFF" opacity="0.35" filter={`url(#${blurId})`} />
+        <path d="M0 236 L110 150 L210 226 L290 168 L400 240 V262 H0 Z" fill="#33566B" opacity="0.8" filter={`url(#${softId})`} />
+        <path d="M0 252 L150 196 L260 244 L400 210 V270 H0 Z" fill="#223E53" opacity="0.9" filter={`url(#${softId})`} />
+        <g stroke="#EAF6FA" stroke-linecap="round" filter={`url(#${blurId})`}>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <line key={i} x1={120 + ((i * 47) % 160)} y1={282 + i * 18} x2={200 + ((i * 61) % 140)} y2={282 + i * 18} strokeWidth="3" opacity={0.35 - i * 0.04} />
+          ))}
+        </g>
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "workout") {
-    const cityId = `cityNight-${uid}`;
+    // Night city energy: dark towers, lit windows, cyan moon glow.
+    const bgId = `cityBg-${uid}`;
+    const windows = [];
+    const towers = [
+      { x: 24, w: 62, top: 150 }, { x: 96, w: 52, top: 196 }, { x: 158, w: 70, top: 118 },
+      { x: 238, w: 54, top: 176 }, { x: 302, w: 74, top: 142 },
+    ];
+    towers.forEach((t, ti) => {
+      for (let row = 0; row < 9; row++) {
+        for (let col = 0; col < 3; col++) {
+          if ((row * 3 + col + ti) % 3 === 0) continue;
+          windows.push(
+            <rect
+              key={`${ti}-${row}-${col}`}
+              x={t.x + 8 + col * ((t.w - 16) / 3)}
+              y={t.top + 12 + row * ((400 - t.top - 16) / 9)}
+              width="9"
+              height="6"
+              fill={(row + col + ti) % 4 === 0 ? "#7DD3FC" : "#FBBF24"}
+              opacity={0.5 + ((row * 7 + col * 3 + ti) % 5) * 0.1}
+            />
+          );
+        }
+      }
+    });
     return (
-      <svg viewBox="0 0 240 160" className={className} xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <linearGradient id={cityId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#090D16" />
-            <stop offset="100%" stopColor="#1E293B" />
+          {grain}
+          <linearGradient id={bgId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#0B1226" />
+            <stop offset="100%" stop-color="#04060D" />
           </linearGradient>
         </defs>
-        <rect width="240" height="160" fill={`url(#${cityId})`} />
-        <rect x="24" y="68" width="20" height="52" fill="#0F172A" />
-        <rect x="52" y="48" width="24" height="72" fill="#1E293B" />
-        <rect x="84" y="56" width="22" height="64" fill="#0F172A" />
-        <rect x="114" y="24" width="24" height="96" fill="#1E293B" />
-        <rect x="124" y="10" width="3" height="14" fill="#94A3B8" />
-        <rect x="146" y="45" width="26" height="75" fill="#0F172A" />
-        <rect x="180" y="62" width="22" height="58" fill="#1E293B" />
-        <rect y="120" width="240" height="40" fill="#0B1120" />
+        <rect width="400" height="400" fill={`url(#${bgId})`} />
+        <circle cx="318" cy="72" r="34" fill="#BAE6FD" opacity="0.55" filter={`url(#${blurId})`} />
+        <circle cx="318" cy="72" r="15" fill="#E0F2FE" opacity="0.85" filter={`url(#${blurId})`} />
+        {towers.map((t, i) => (
+          <rect key={i} x={t.x} y={t.top} width={t.w} height={400 - t.top} fill={i % 2 ? "#0D1526" : "#111A2E"} />
+        ))}
+        {windows}
+        {finish}
       </svg>
     );
   }
 
   if (artKey === "myFavourites") {
-    const pastelId = `pastel-${uid}`;
+    // Soft pastel bokeh wash.
+    const bgId = `pastelBg-${uid}`;
+    const blobs = [
+      [90, 110, 120, "#F8BBD0"], [300, 90, 100, "#BBDEFB"], [210, 230, 140, "#E1BEE7"],
+      [80, 310, 90, "#FFE0B2"], [320, 320, 110, "#F8BBD0"],
+    ];
     return (
-      <svg viewBox="0 0 240 160" className={className} xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <linearGradient id={pastelId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#9EB8D9" />
-            <stop offset="50%" stopColor="#D6C7E0" />
-            <stop offset="100%" stopColor="#F4C7C3" />
+          {grain}
+          <linearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#F6DCea" />
+            <stop offset="55%" stop-color="#E3E7F5" />
+            <stop offset="100%" stop-color="#D8E6F2" />
           </linearGradient>
         </defs>
-        <rect width="240" height="160" fill={`url(#${pastelId})`} />
-        <g fill="#FFF5F5" opacity="0.75">
-          <circle cx="70" cy="95" r="34" />
-          <circle cx="105" cy="82" r="42" />
-          <circle cx="148" cy="90" r="38" />
-          <circle cx="182" cy="105" r="30" />
-          <circle cx="42" cy="110" r="28" />
+        <rect width="400" height="400" fill={`url(#${bgId})`} />
+        <g filter={`url(#${blurId})`}>
+          {blobs.map(([cx, cy, r, fill], i) => (
+            <circle key={i} cx={cx} cy={cy} r={r} fill={fill} opacity="0.75" />
+          ))}
         </g>
+        <rect width="400" height="400" fill={`url(#${vigId})`} opacity="0.5" />
+        <rect width="400" height="400" filter={`url(#${grainId})`} opacity="0.08" />
       </svg>
     );
   }
 
-  // Default: dieForYou
-  const duskId = `duskSky-${uid}`;
+  // Default: dieForYou — dusk horizon with a low sun and dark ground.
+  const skyId = `duskSky-${uid}`;
+  const sunId = `duskSun-${uid}`;
   return (
-    <svg viewBox="0 0 200 200" className={className} xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 400 400" preserveAspectRatio={slice} className={className} xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id={duskId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#1E2942" />
-          <stop offset="48%" stopColor="#3E4963" />
-          <stop offset="78%" stopColor="#8B6F66" />
-          <stop offset="100%" stopColor="#C9886B" />
+        {grain}
+        <linearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#0B1026" />
+          <stop offset="42%" stop-color="#2B2A4A" />
+          <stop offset="66%" stop-color="#B85C38" />
+          <stop offset="78%" stop-color="#E8A35C" />
+          <stop offset="82%" stop-color="#3A241C" />
+          <stop offset="100%" stop-color="#120D12" />
         </linearGradient>
+        <radialGradient id={sunId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FFE9BF" stop-opacity="0.95" />
+          <stop offset="100%" stop-color="#FFE9BF" stop-opacity="0" />
+        </radialGradient>
       </defs>
-      <rect width="200" height="200" fill={`url(#${duskId})`} />
-      <circle cx="155" cy="40" r="1.2" fill="#FFF" opacity="0.7" />
-      <circle cx="42" cy="30" r="1" fill="#FFF" opacity="0.6" />
-      <circle cx="95" cy="24" r="1.3" fill="#FFF" opacity="0.5" />
-      <path d="M0 168 Q65 162 135 167 T200 165 L200 200 L0 200 Z" fill="#0D111A" />
-      <path
-        d="M124 170 L124 128 Q112 118 98 112 M124 134 Q138 122 152 115 M124 125 L122 104"
-        stroke="#090C12"
-        strokeWidth="5"
-        strokeLinecap="round"
-        fill="none"
-      />
-      <g fill="#0A0D14">
-        <circle cx="122" cy="95" r="24" />
-        <circle cx="98" cy="105" r="22" />
-        <circle cx="146" cy="104" r="22" />
-        <circle cx="84" cy="118" r="16" />
-        <circle cx="160" cy="117" r="16" />
-        <circle cx="112" cy="112" r="20" />
-        <circle cx="134" cy="112" r="20" />
-      </g>
+      <rect width="400" height="400" fill={`url(#${skyId})`} />
+      <circle cx="200" cy="300" r="130" fill={`url(#${sunId})`} />
+      <circle cx="200" cy="300" r="24" fill="#FFF3D9" opacity="0.95" />
+      <path d="M0 318 Q140 296 260 312 T400 306 V400 H0 Z" fill="#170E14" opacity="0.95" filter={`url(#${softId})`} />
+      <path d="M0 350 Q180 332 400 348 V400 H0 Z" fill="#0C080D" />
+      {finish}
     </svg>
   );
 }

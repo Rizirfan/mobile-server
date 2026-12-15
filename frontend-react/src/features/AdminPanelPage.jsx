@@ -1,32 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowRight,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
   Cloud,
   Eye,
   FilePlus2,
-  FileText,
   Folder,
   FolderPlus,
   HardDrive,
   Home,
   Lock,
-  Menu,
   Music,
   Pencil,
   RefreshCw,
-  Search,
   Server,
   Settings,
-  Shield,
   Trash2,
   Upload,
   Users,
-  X,
+  Wifi,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog, PromptDialog, SkeletonRows } from "@/components/ui";
 import { CloudLogo } from "@/components/BrandLogo";
 import { FileTypeIcon } from "@/components/FileIcons";
 import { apiFetch, apiJson, useAuth } from "@/lib/auth";
@@ -56,7 +53,6 @@ export function AdminPanelPage() {
   const [overview, setOverview] = useState(null);
   const [library, setLibrary] = useState(null);
 
-  // Admin FS browser state
   const [fsScope, setFsScope] = useState("media");
   const [fsDir, setFsDir] = useState("");
   const [fsFolders, setFsFolders] = useState([]);
@@ -65,6 +61,12 @@ export function AdminPanelPage() {
 
   const [publishUrl, setPublishUrl] = useState("");
   const [publishing, setPublishing] = useState(false);
+
+  // Unified destructive-action + prompt flow (replaces window.confirm/prompt)
+  const [confirmTarget, setConfirmTarget] = useState(null); // { kind: "user" | "fs", item }
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [mkdirOpen, setMkdirOpen] = useState(false);
+  const [mkdirBusy, setMkdirBusy] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !isAdmin) {
@@ -153,16 +155,31 @@ export function AdminPanelPage() {
   };
 
   const handleDeleteUser = async (targetUser) => {
-    if (!window.confirm(`Delete user "${targetUser.username}"?`)) return;
+    await apiJson("/api/admin/users/delete", {
+      method: "POST",
+      body: JSON.stringify({ username: targetUser.username }),
+    });
+    showToast(`Deleted user ${targetUser.username}`, "success");
+    loadAdminData();
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmTarget) return;
+    setConfirmBusy(true);
     try {
-      await apiJson("/api/admin/users/delete", {
-        method: "POST",
-        body: JSON.stringify({ username: targetUser.username }),
-      });
-      showToast(`Deleted user ${targetUser.username}`, "success");
-      loadAdminData();
+      if (confirmTarget.kind === "user") {
+        await handleDeleteUser(confirmTarget.item);
+      } else {
+        await handleFsDelete(confirmTarget.item);
+      }
+      setConfirmTarget(null);
     } catch (err) {
-      showToast(err.message || "Delete user failed", "error");
+      showToast(
+        err.message || (confirmTarget.kind === "user" ? "Delete user failed" : "Delete failed"),
+        "error"
+      );
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -190,33 +207,32 @@ export function AdminPanelPage() {
     }
   };
 
-  const handleFsMkdir = async () => {
-    const name = window.prompt("New folder name:");
-    if (!name || !name.trim()) return;
+  const handleFsMkdir = async (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setMkdirBusy(true);
     try {
       await apiJson("/api/admin/fs/mkdir", {
         method: "POST",
-        body: JSON.stringify({ scope: fsScope, dir: fsDir, name: name.trim() }),
+        body: JSON.stringify({ scope: fsScope, dir: fsDir, name: trimmed }),
       });
-      showToast(`Created folder "${name.trim()}"`, "success");
+      showToast(`Created folder "${trimmed}"`, "success");
+      setMkdirOpen(false);
       loadFs(fsScope, fsDir);
     } catch (err) {
       showToast(err.message || "Create folder failed", "error");
+    } finally {
+      setMkdirBusy(false);
     }
   };
 
   const handleFsDelete = async (item) => {
-    if (!window.confirm(`Delete "${item.name}"?`)) return;
-    try {
-      await apiJson("/api/admin/fs/delete", {
-        method: "POST",
-        body: JSON.stringify({ scope: fsScope, path: item.path }),
-      });
-      showToast(`Deleted "${item.name}"`, "success");
-      loadFs(fsScope, fsDir);
-    } catch (err) {
-      showToast(err.message || "Delete failed", "error");
-    }
+    await apiJson("/api/admin/fs/delete", {
+      method: "POST",
+      body: JSON.stringify({ scope: fsScope, path: item.path }),
+    });
+    showToast(`Deleted "${item.name}"`, "success");
+    loadFs(fsScope, fsDir);
   };
 
   const handlePublish = async (e) => {
@@ -268,12 +284,12 @@ export function AdminPanelPage() {
   const storagePct = storage?.total_bytes
     ? Math.min(100, Math.round((storage.used_bytes / storage.total_bytes) * 100))
     : 0;
-  const donutCircumference = 2 * Math.PI * 48; // ~301.59
+  const donutCircumference = 2 * Math.PI * 48;
   const donutOffset = donutCircumference * (1 - storagePct / 100);
 
   const musicCount = counts.audio || 0;
   const otherFilesCount = (counts.image || 0) + (counts.video || 0) + (counts.file || 0);
-  const totalUsersCount = (overview?.users?.length || 0) + 1; // + primary .env admin
+  const totalUsersCount = (overview?.users?.length || 0) + 1;
 
   const filteredFsItems = useMemo(() => {
     const all = [...fsFolders, ...fsFiles];
@@ -291,479 +307,435 @@ export function AdminPanelPage() {
     }));
   }, [fsDir]);
 
+  const hostSummaryText = server
+    ? `${server.system}, ${server.hostname} (${server.arch})`
+    : "PocketNode Host";
+
   return (
-    <AppShell
-      theme={APP_THEMES.admin}
-      mode="admin"
-      subtitle="Admin Panel"
-      logo={<CloudLogo className="w-9 h-9" />}
-      onBrandClick={() => setActiveNav("Dashboard")}
-      navItems={ADMIN_NAV}
-      activeNav={activeNav}
-      onSelectNav={setActiveNav}
-      secondaryLinks={[
-        { label: "Cloud Drive", path: "/vault", icon: Folder, accentColor: APP_THEMES.cloud.accent },
-        { label: "Music Player", path: "/music", icon: Music, accentColor: APP_THEMES.music.accent },
-      ]}
-      storage={storage}
-      showSettingsFooter={false}
-      adminFooter={
-        <div className="px-2 py-1">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-gray-800">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A] inline-block" />
-            <span>Server Online</span>
+    <>
+      <AppShell
+        theme={APP_THEMES.admin}
+        mode="admin"
+        subtitle="Admin Panel"
+        logo={<CloudLogo className="w-8 h-8" />}
+        onBrandClick={() => setActiveNav("Dashboard")}
+        navItems={ADMIN_NAV}
+        activeNav={activeNav}
+        onSelectNav={setActiveNav}
+        secondaryLinks={[
+          { label: "Cloud Drive", path: "/vault", icon: Folder, accentColor: APP_THEMES.cloud.accent },
+          { label: "Music Player", path: "/music", icon: Music, accentColor: APP_THEMES.music.accent },
+        ]}
+        storage={storage}
+        showSettingsFooter={false}
+        adminFooter={
+          <div className="space-y-1 text-left">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#201F1E]">
+              <Wifi className="w-4 h-4 text-[#16A34A] shrink-0" />
+              <span>Server Online</span>
+            </div>
+            <div className="text-[12px] text-slate-500 font-mono">
+              Uptime: {server ? formatUptime(server.uptime_seconds) : "-"}
+            </div>
           </div>
-          <div className="text-[11.5px] text-gray-500 pl-4 mt-0.5">
-            Uptime: {server ? formatUptime(server.uptime_seconds) : "—"}
-          </div>
-        </div>
-      }
-      searchQuery={searchQuery}
-      onSearchChange={setSearchQuery}
-      searchPlaceholder="Search in admin panel..."
-      sidebarOpen={sidebarOpen}
-      setSidebarOpen={setSidebarOpen}
-      serverInfo={server}
-    >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
-            <div>
-              <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-gray-900">
+        }
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search in admin panel..."
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        serverInfo={server}
+        bottomReserveClass="pb-24 md:pb-8"
+        pageKey={activeNav}
+        fitMenu
+      >
+        <div className="space-y-6">
+          {/* Page Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-black/[0.06] pb-6">
+            <div className="space-y-2 text-left max-w-[68ch]">
+              <h1 className="text-[clamp(1.5rem,2.5vw,2rem)] font-semibold tracking-[-0.02em] text-[#242424]">
                 {activeNav}
               </h1>
-              <p className="text-[14.5px] text-gray-500 mt-0.5">
+              <p className="text-[14px] text-[#616161]">
                 {activeNav === "Dashboard"
                   ? "Your PocketNode server overview"
                   : `Manage PocketNode ${activeNav.toLowerCase()}`}
               </p>
             </div>
 
-            <div className="bg-white/75 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl px-4 py-2.5 self-start sm:self-auto">
-              <div className="flex items-center gap-2 text-[14px] font-semibold text-gray-900">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
-                <span>Online</span>
-              </div>
-              <div className="text-[12px] text-gray-500 mt-0.5">
-                {server
-                  ? `${server.system} · ${server.hostname} (${server.arch})`
-                  : "PocketNode Host"}
+            <div className="flex items-center gap-2 text-left self-start sm:self-auto bg-[#F5F5F5] rounded-md px-4 py-2 min-h-10">
+              <Wifi className="w-4 h-4 text-[#16A34A] shrink-0" />
+              <div className="space-y-1">
+                <div className="text-[13px] font-semibold text-[#242424] leading-none">Online</div>
+                <div className="text-[12px] text-[#616161] font-mono leading-none">
+                  {hostSummaryText}
+                </div>
               </div>
             </div>
           </div>
 
           {loading ? (
-            <div className="py-16 text-center text-[14px] text-gray-500">
-              Loading server telemetry...
+            <div className="surface-grouped rounded-md p-2">
+              <SkeletonRows rows={5} label="Loading server telemetry" />
             </div>
           ) : activeNav === "Dashboard" ? (
-            <>
-              {/* Row 1: 4 Metric Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-6">
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
-                    <Users className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="text-[26px] font-bold text-gray-900 leading-none">
-                      {totalUsersCount}
+            /* 4-col mobile, 8-col tablet split, 12-col desktop */
+            <div className="grid grid-cols-4 md:grid-cols-8 lg:grid-cols-12 gap-6 items-start">
+              {/* Primary Column */}
+              <div className="col-span-4 md:col-span-5 lg:col-span-8 space-y-6">
+                {/* Key Metrics Strip */}
+                <section className="surface-grouped rounded-md p-6">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 text-left">
+                    <div className="space-y-2">
+                      <div className="text-[13px] font-medium text-[#616161]">Total Users</div>
+                      <div className="text-[28px] font-semibold font-mono tabular-nums text-[#242424] leading-none">
+                        {totalUsersCount}
+                      </div>
                     </div>
-                    <div className="text-[13px] font-medium text-gray-500 mt-1.5">Total Users</div>
-                  </div>
-                </div>
-
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
-                    <Music className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="text-[26px] font-bold text-gray-900 leading-none">
-                      {musicCount}
+                    <div className="space-y-2">
+                      <div className="text-[13px] font-medium text-[#616161]">Music Files</div>
+                      <div className="text-[28px] font-semibold font-mono tabular-nums text-[#242424] leading-none">
+                        {musicCount}
+                      </div>
                     </div>
-                    <div className="text-[13px] font-medium text-gray-500 mt-1.5">Music Files</div>
-                  </div>
-                </div>
-
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
-                    <FileText className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="text-[26px] font-bold text-gray-900 leading-none">
-                      {otherFilesCount}
+                    <div className="space-y-2">
+                      <div className="text-[13px] font-medium text-[#616161]">Files and Media</div>
+                      <div className="text-[28px] font-semibold font-mono tabular-nums text-[#242424] leading-none">
+                        {otherFilesCount}
+                      </div>
                     </div>
-                    <div className="text-[13px] font-medium text-gray-500 mt-1.5">
-                      Files &amp; Media
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex flex-col justify-between hover:border-gray-300/80 transition-colors">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
-                      <HardDrive className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <div className="text-[24px] font-bold text-gray-900 leading-none">
+                    <div className="space-y-2">
+                      <div className="text-[13px] font-medium text-[#616161]">Storage Used</div>
+                      <div className="text-[28px] font-semibold font-mono tabular-nums text-[#0F6CBD] leading-none">
                         {storagePct}%
                       </div>
-                      <div className="text-[12.5px] font-medium text-gray-500 mt-1">
-                        Storage Used
-                      </div>
                     </div>
                   </div>
-                  <div className="w-full h-2 bg-gray-200/90 rounded-full overflow-hidden mt-3.5">
-                    <div
-                      className="h-full bg-[#0066FF] rounded-full"
-                      style={{ width: `${storagePct}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
+                </section>
 
-              {/* Row 2: Storage Usage Donut + Services Status */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
-                <div className="lg:col-span-5 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-6 flex flex-col justify-between">
-                  <h2 className="text-[17px] font-semibold text-gray-900 mb-4">Storage Usage</h2>
+                {/* Services Status */}
+                <section className="surface-grouped rounded-md p-6 space-y-4 text-left">
+                  <h2 className="text-[16px] font-semibold text-[#242424]">Services Status</h2>
 
-                  <div className="flex flex-col sm:flex-row items-center justify-center gap-8 my-auto py-2">
-                    <div className="relative w-40 h-40 shrink-0">
-                      <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
-                        <circle
-                          cx="60"
-                          cy="60"
-                          r="48"
-                          fill="none"
-                          stroke="#E5E9F0"
-                          strokeWidth="13"
-                        />
-                        <circle
-                          cx="60"
-                          cy="60"
-                          r="48"
-                          fill="none"
-                          stroke="#0066FF"
-                          strokeWidth="13"
-                          strokeDasharray={donutCircumference}
-                          strokeDashoffset={donutOffset}
-                          strokeLinecap="butt"
-                        />
-                      </svg>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center">
-                        <span className="text-[24px] font-bold text-gray-900 leading-tight">
-                          {storagePct}%
-                        </span>
-                        <span className="text-[13px] text-gray-500 font-medium">Used</span>
-                      </div>
-                    </div>
-
-                    <div className="space-y-4 w-full sm:w-auto min-w-[140px]">
-                      <div className="flex items-center justify-between gap-6">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#0066FF]" />
-                          <span className="text-[14px] text-gray-700 font-medium">Used</span>
-                        </div>
-                        <span className="text-[14px] font-semibold text-gray-900">
-                          {storage ? formatStorageGb(storage.used_bytes) : "—"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-6">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-gray-300" />
-                          <span className="text-[14px] text-gray-700 font-medium">Free</span>
-                        </div>
-                        <span className="text-[14px] font-semibold text-gray-900">
-                          {storage ? formatStorageGb(storage.free_bytes) : "—"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-7 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
-                  <h2 className="text-[17px] font-semibold text-gray-900 mb-4">Services Status</h2>
-
-                  <div className="divide-y divide-gray-200/80">
-                    <div className="py-4 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                      <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                        <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
+                  <div className="divide-y divide-black/[0.06]">
+                    <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-md bg-[#0F6CBD]/10 flex items-center justify-center text-[#0F6CBD] shrink-0">
                           <Music className="w-5 h-5" />
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[15px] font-semibold text-gray-900 truncate">
-                            Music &amp; Media Indexer
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-[15px] font-semibold text-[#242424] truncate">
+                            Music and Media Indexer
                           </div>
-                          <div className="text-[13px] text-gray-500 truncate">
+                          <div className="text-[13px] text-[#616161] truncate">
                             {library?.index?.scanning ? "Scanning files..." : "PocketNode Index"}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 shrink-0">
-                        <div className="flex items-center gap-2 text-[13.5px] sm:text-[14px] font-medium text-gray-800">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
-                          <span>{library?.total || 0} indexed</span>
+                      <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+                        <div className="flex items-center gap-2 text-[13px] font-medium text-[#242424]">
+                          <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+                          <span className="font-mono">{library?.total || 0} indexed</span>
                         </div>
                         <button
                           type="button"
                           onClick={handleTriggerScan}
-                          className="px-3.5 sm:px-4 py-1.5 rounded-lg border border-[#0066FF]/40 text-[#0066FF] hover:bg-blue-50 text-[13px] sm:text-[13.5px] font-medium transition-colors cursor-pointer"
+                          className="btn-secondary text-[#0F6CBD]"
                         >
                           Rescan
                         </button>
                       </div>
                     </div>
 
-                    <div className="py-4 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                      <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                        <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
+                    <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-md bg-[#0F6CBD]/10 flex items-center justify-center text-[#0F6CBD] shrink-0">
                           <Cloud className="w-5 h-5" />
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[15px] font-semibold text-gray-900 truncate">
-                            Cloud Drive &amp; Cache
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-[15px] font-semibold text-[#242424] truncate">
+                            Cloud Drive and Cache
                           </div>
-                          <div className="text-[13px] text-gray-500 truncate">
+                          <div className="text-[13px] text-[#616161] truncate">
                             FFmpeg: {server?.ffmpeg ? "Available" : "Direct stream"}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 shrink-0">
-                        <div className="flex items-center gap-2 text-[13.5px] sm:text-[14px] font-medium text-gray-800">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
+                      <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+                        <div className="flex items-center gap-2 text-[13px] font-medium text-[#242424]">
+                          <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
                           <span>Running</span>
                         </div>
                         <button
                           type="button"
                           onClick={handleClearThumbs}
-                          className="px-3.5 sm:px-4 py-1.5 rounded-lg border border-[#0066FF]/40 text-[#0066FF] hover:bg-blue-50 text-[13px] sm:text-[13.5px] font-medium transition-colors cursor-pointer"
+                          className="btn-secondary text-[#0F6CBD]"
                         >
                           Clear Cache
                         </button>
                       </div>
                     </div>
                   </div>
-                </div>
+                </section>
+
+                {/* User Access Policy Control (Apple/Windows System Settings Switch Rows) */}
+                <section className="surface-grouped rounded-md p-6 space-y-6 text-left">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-2 max-w-[68ch]">
+                      <h2 className="text-[16px] font-semibold text-[#242424]">
+                        User Access Policy (Cloud and Music)
+                      </h2>
+                      <p className="text-[14px] text-[#616161]">
+                        Standard users have full Drive access by default. Music Player remains read and download only for standard users.
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#F5F5F5] text-[#242424] text-[12px] font-semibold self-start sm:self-auto shrink-0">
+                      <Lock className="w-4 h-4 text-[#0F6CBD]" />
+                      <span>Music: Read-Only</span>
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-black/[0.06] border-t border-black/[0.06]">
+                    {[
+                      {
+                        key: "read",
+                        title: "Read",
+                        desc: "Browse folders, preview, and download files",
+                        icon: Eye,
+                      },
+                      {
+                        key: "write",
+                        title: "Write",
+                        desc: "Upload new files and create folders",
+                        icon: FilePlus2,
+                      },
+                      {
+                        key: "update",
+                        title: "Update",
+                        desc: "Rename, move, star, and delete items",
+                        icon: Pencil,
+                      },
+                    ].map((perm) => {
+                      const Icon = perm.icon;
+                      const active = Boolean(overview?.cloud_policy?.[perm.key]);
+                      return (
+                        <div
+                          key={perm.key}
+                          className="py-4 flex items-center justify-between gap-4"
+                        >
+                          <div className="flex items-center gap-4 min-w-0">
+                            <div
+                              className={`w-10 h-10 rounded-md flex items-center justify-center shrink-0 ${
+                                active
+                                  ? "bg-[#0F6CBD]/10 text-[#0F6CBD]"
+                                  : "bg-[#F5F5F5] text-[#616161]"
+                              }`}
+                            >
+                              <Icon className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0 space-y-1">
+                              <div className="text-[15px] font-semibold text-[#242424]">
+                                {perm.title}
+                              </div>
+                              <div className="text-[13px] text-[#616161]">{perm.desc}</div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={active}
+                            aria-label={`${perm.title} permission`}
+                            onClick={() => handleToggleCloudPolicy(perm.key)}
+                            className="min-h-10 px-2 flex items-center gap-2 cursor-pointer shrink-0 rounded-md hover:bg-[#F5F5F5] transition-colors"
+                          >
+                            <span className="text-[13px] font-medium text-[#616161]">
+                              {active ? "Allowed" : "Off"}
+                            </span>
+                            <span
+                              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center ${
+                                active ? "bg-[#0F6CBD] justify-end" : "bg-black/[0.16] justify-start"
+                              }`}
+                            >
+                              <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
               </div>
 
-              {/* Row 3: Server Summary + Quick Actions */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-[17px] font-semibold text-gray-900">Server Details</h2>
+              {/* Detail / Telemetry Column (Tablet md:col-span-3, Desktop lg:col-span-4) */}
+              <aside className="col-span-4 md:col-span-3 lg:col-span-4 space-y-6 text-left">
+                {/* Storage Usage Donut */}
+                <section className="surface-grouped rounded-md p-6 space-y-6">
+                  <h2 className="text-[16px] font-semibold text-[#242424]">Storage Usage</h2>
+
+                  <div className="flex flex-col sm:flex-row md:flex-col xl:flex-row items-center gap-6">
+                    <div className="relative w-36 h-36 shrink-0">
+                      <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="48"
+                          fill="none"
+                          stroke="#E5E5EA"
+                          strokeWidth="12"
+                        />
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="48"
+                          fill="none"
+                          stroke="#0F6CBD"
+                          strokeWidth="12"
+                          strokeDasharray={donutCircumference}
+                          strokeDashoffset={donutOffset}
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="text-[22px] font-semibold font-mono text-[#242424] leading-tight">
+                          {storagePct}%
+                        </span>
+                        <span className="text-[12px] text-[#616161] font-medium">Used</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-4 w-full">
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-[14px] text-[#616161] font-medium">Used</span>
+                        <span className="text-[14px] font-mono font-semibold text-[#242424]">
+                          {storage ? formatStorageGb(storage.used_bytes) : "-"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-[14px] text-[#616161] font-medium">Free</span>
+                        <span className="text-[14px] font-mono font-semibold text-[#242424]">
+                          {storage ? formatStorageGb(storage.free_bytes) : "-"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Server Details */}
+                <section className="surface-grouped rounded-md p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[16px] font-semibold text-[#242424]">Server Details</h2>
                     <button
                       type="button"
                       onClick={loadAdminData}
-                      className="inline-flex items-center gap-1 text-[13.5px] font-medium text-[#0066FF] hover:underline cursor-pointer"
+                      className="min-h-10 px-4 rounded-md text-[14px] font-semibold text-[#0F6CBD] hover:bg-[#0F6CBD]/10 cursor-pointer transition-colors"
                     >
-                      <span>Refresh</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Refresh
                     </button>
                   </div>
 
-                  <div className="space-y-3.5 text-[14px]">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-gray-500 shrink-0">Media Root</span>
-                      <span className="text-gray-800 font-mono text-[12.5px] truncate min-w-0 flex-1 text-right">
-                        {storage?.media_root || "—"}
+                  <div className="space-y-4 text-[14px] border-t border-black/[0.06] pt-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-[#616161] shrink-0">Media Root</span>
+                      <span className="text-[#242424] font-mono text-[12px] truncate min-w-0 flex-1 text-right">
+                        {storage?.media_root || "-"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-gray-500 shrink-0">Primary Admin</span>
-                      <span className="text-gray-800 font-medium truncate min-w-0 text-right">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-[#616161] shrink-0">Primary Admin</span>
+                      <span className="text-[#242424] font-medium truncate min-w-0 text-right">
                         {overview?.primary_admin || user}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-gray-500 shrink-0">Port / Version</span>
-                      <span className="text-gray-800 font-medium truncate min-w-0 text-right">
-                        :{server?.port || 8080} · {server?.version || "dev"}
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-[#616161] shrink-0">Port and Version</span>
+                      <span className="text-[#242424] font-mono text-[13px] truncate min-w-0 text-right">
+                        :{server?.port || 8080} ({server?.version || "dev"})
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-gray-500 shrink-0">Public Registration</span>
-                      <span className="text-gray-800 font-medium shrink-0">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-[#616161] shrink-0">Public Registration</span>
+                      <span className="text-[#242424] font-medium shrink-0">
                         {server?.allow_registration ? "Enabled" : "Disabled"}
                       </span>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                <div className="lg:col-span-5 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-6 flex flex-col justify-between">
-                  <h2 className="text-[17px] font-semibold text-gray-900 mb-4">Quick Actions</h2>
+                {/* Quick Actions */}
+                <section className="surface-grouped rounded-md p-6 space-y-4">
+                  <h2 className="text-[16px] font-semibold text-[#242424]">Quick Actions</h2>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2 my-auto">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/vault")}
-                      className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
-                    >
-                      <Folder className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
-                      <span className="text-[13px] font-medium text-gray-800 text-center">
-                        Cloud Drive
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => navigate("/music")}
-                      className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
-                    >
-                      <Music className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
-                      <span className="text-[13px] font-medium text-gray-800 text-center">
-                        Music Player
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav("Users")}
-                      className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
-                    >
-                      <Users className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
-                      <span className="text-[13px] font-medium text-gray-800 text-center">
-                        Manage Users
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav("Settings")}
-                      className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
-                    >
-                      <Settings className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
-                      <span className="text-[13px] font-medium text-gray-800 text-center">
-                        Settings
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Row 4: User Access Policy Control */}
-              <div className="mt-6 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
-                  <div>
-                    <h2 className="text-[17px] font-semibold text-gray-900">
-                      User Access Policy (Cloud &amp; Music)
-                    </h2>
-                    <p className="text-[13px] text-gray-500 mt-0.5">
-                      Standard users have full Drive access by default. Only Music Player stays Read &amp; Download only for users.
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-[12px] font-semibold self-start sm:self-auto">
-                    <Lock className="w-3.5 h-3.5 text-[#0066FF]" />
-                    <span>Music: Read-Only</span>
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    {
-                      key: "read",
-                      title: "Read",
-                      desc: "Browse folders, preview & download files",
-                      icon: Eye,
-                    },
-                    {
-                      key: "write",
-                      title: "Write",
-                      desc: "Upload new files & create folders",
-                      icon: FilePlus2,
-                    },
-                    {
-                      key: "update",
-                      title: "Update",
-                      desc: "Rename, move, star & delete items",
-                      icon: Pencil,
-                    },
-                  ].map((perm) => {
-                    const Icon = perm.icon;
-                    const active = Boolean(overview?.cloud_policy?.[perm.key]);
-                    return (
-                      <button
-                        key={perm.key}
-                        type="button"
-                        onClick={() => handleToggleCloudPolicy(perm.key)}
-                        className={`text-left rounded-2xl border p-4 flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                          active
-                            ? "border-[#0066FF]/40 bg-[#E5F0FF]/40"
-                            : "border-gray-200/80 bg-[#F8FAFC] hover:border-gray-300"
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                              active
-                                ? "bg-[#0066FF] text-white"
-                                : "bg-gray-200/80 text-gray-500"
-                            }`}
-                          >
-                            <Icon className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[14.5px] font-semibold text-gray-900">
-                              {perm.title}
-                            </div>
-                            <div className="text-[12px] text-gray-500 leading-snug">{perm.desc}</div>
-                          </div>
-                        </div>
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold shrink-0 ${
-                            active
-                              ? "bg-[#16A34A]/15 text-[#16A34A]"
-                              : "bg-gray-200 text-gray-600"
-                          }`}
+                  <div className="divide-y divide-black/[0.06]">
+                    {[
+                      { label: "Cloud Drive", icon: Folder, onClick: () => navigate("/vault") },
+                      { label: "Music Player", icon: Music, onClick: () => navigate("/music") },
+                      { label: "Manage Users", icon: Users, onClick: () => setActiveNav("Users") },
+                      { label: "Settings", icon: Settings, onClick: () => setActiveNav("Settings") },
+                    ].map((action) => {
+                      const Icon = action.icon;
+                      return (
+                        <button
+                          key={action.label}
+                          type="button"
+                          onClick={action.onClick}
+                          className="w-full min-h-10 px-2 rounded-md hover:bg-[#F5F5F5] flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
                         >
-                          {active ? "Allowed" : "Off"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
+                          <div className="flex items-center gap-2">
+                            <Icon className="w-4 h-4 text-[#0F6CBD]" />
+                            <span className="text-[14px] font-medium text-[#242424]">
+                              {action.label}
+                            </span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[#616161]" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </aside>
+            </div>
           ) : activeNav === "Users" ? (
-            <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl overflow-hidden">
-              <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-                <div className="min-w-0">
-                  <h2 className="text-[17px] font-semibold text-gray-900">Registered Accounts</h2>
-                  <p className="text-[13px] text-gray-500 truncate">
-                    Primary .env admin: <span className="font-medium">{overview?.primary_admin}</span>
-                  </p>
-                </div>
+            <div className="surface-grouped rounded-md overflow-hidden text-left">
+              <div className="p-6 border-b border-black/[0.06] space-y-2">
+                <h2 className="text-[18px] font-semibold text-[#242424]">Registered Accounts</h2>
+                <p className="text-[14px] text-[#616161]">
+                  Primary .env admin: <span className="font-mono font-medium text-[#242424]">{overview?.primary_admin}</span>
+                </p>
               </div>
               {usersList.length === 0 ? (
-                <div className="p-10 text-center text-gray-500 text-[14px]">
+                <div className="p-6 text-left text-[#616161] text-[14px]">
                   No additional registered users yet.
                 </div>
               ) : (
-                <div className="divide-y divide-gray-100">
+                <div className="divide-y divide-black/[0.06]">
                   {usersList.map((u) => (
                     <div
                       key={u.username}
-                      className="px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4"
+                      className="p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4"
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="w-9 h-9 rounded-full bg-[#E5F0FF] text-[#0066FF] font-semibold flex items-center justify-center shrink-0">
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-full bg-[#0F6CBD]/10 text-[#0F6CBD] font-semibold flex items-center justify-center shrink-0">
                           {u.username.slice(0, 1).toUpperCase()}
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[14.5px] font-semibold text-gray-900 truncate">
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-[15px] font-semibold text-[#242424] truncate">
                             {u.username}
                           </div>
-                          <div className="text-[12px] text-gray-500">Role: {u.role}</div>
+                          <div className="text-[13px] text-[#616161]">Role: {u.role}</div>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => handleToggleRole(u)}
-                          className="px-3.5 py-1.5 rounded-lg border border-gray-200 text-[13px] font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
+                          className="btn-secondary text-[13px]"
                         >
                           Make {u.role === "admin" ? "User" : "Admin"}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteUser(u)}
-                          className="px-3.5 py-1.5 rounded-lg border border-red-200 text-[13px] font-medium text-red-600 hover:bg-red-50 cursor-pointer"
+                          onClick={() => setConfirmTarget({ kind: "user", item: u })}
+                          className="btn-danger text-[13px]"
                         >
                           Delete
                         </button>
@@ -774,36 +746,37 @@ export function AdminPanelPage() {
               )}
             </div>
           ) : activeNav === "Music & Library" ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {[
-                  { label: "Audio Tracks", value: counts.audio || 0 },
-                  { label: "Images", value: counts.image || 0 },
-                  { label: "Videos", value: counts.video || 0 },
-                  { label: "Documents", value: counts.file || 0 },
-                ].map((c) => (
-                  <div
-                    key={c.label}
-                    className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5"
-                  >
-                    <div className="text-[24px] font-bold text-gray-900">{c.value}</div>
-                    <div className="text-[13px] text-gray-500 mt-1">{c.label}</div>
-                  </div>
-                ))}
+            <div className="space-y-6 text-left">
+              <div className="surface-grouped rounded-md p-6">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+                  {[
+                    { label: "Audio Tracks", value: counts.audio || 0 },
+                    { label: "Images", value: counts.image || 0 },
+                    { label: "Videos", value: counts.video || 0 },
+                    { label: "Documents", value: counts.file || 0 },
+                  ].map((c) => (
+                    <div key={c.label} className="space-y-2">
+                      <div className="text-[28px] font-semibold font-mono tabular-nums text-[#242424] leading-none">
+                        {c.value}
+                      </div>
+                      <div className="text-[13px] text-[#616161]">{c.label}</div>
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-[16px] font-semibold text-gray-900">Index &amp; Thumbnails</h3>
-                  <p className="text-[13px] text-gray-500 mt-0.5">
-                    {library?.total || 0} indexed items · {formatBytes(library?.total_size || 0)}
+              <div className="surface-grouped rounded-md p-6 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-2 max-w-[68ch]">
+                  <h3 className="text-[16px] font-semibold text-[#242424]">Index and Thumbnails</h3>
+                  <p className="text-[14px] text-[#616161] font-mono">
+                    {library?.total || 0} indexed items, {formatBytes(library?.total_size || 0)}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2.5 sm:gap-3">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={handleTriggerScan}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 text-white shadow-sm shadow-blue-600/20 text-[13.5px] font-medium cursor-pointer"
+                    className="btn-primary"
                   >
                     <RefreshCw className="w-4 h-4" />
                     <span>Rescan Library</span>
@@ -811,26 +784,28 @@ export function AdminPanelPage() {
                   <button
                     type="button"
                     onClick={handleClearThumbs}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-[13.5px] font-medium cursor-pointer"
+                    className="btn-secondary"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4 text-[#616161]" />
                     <span>Clear Thumbs</span>
                   </button>
                 </div>
               </div>
             </div>
           ) : activeNav === "Storage" ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 bg-[#F1F3F6] p-1 rounded-xl">
+            <div className="space-y-6 text-left">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="inline-flex items-center gap-2 bg-[#F5F5F5] p-1 rounded-md">
                   <button
                     type="button"
                     onClick={() => {
                       setFsScope("media");
                       setFsDir("");
                     }}
-                    className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold cursor-pointer ${
-                      fsScope === "media" ? "bg-white text-[#0066FF] shadow-xs" : "text-gray-600"
+                    className={`h-12 px-4 rounded-lg text-[14px] font-semibold cursor-pointer transition-all ${
+                      fsScope === "media"
+                        ? "bg-white text-[#0F6CBD] shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+                        : "text-[#616161] hover:text-[#242424]"
                     }`}
                   >
                     Media Root
@@ -841,8 +816,10 @@ export function AdminPanelPage() {
                       setFsScope("mobile");
                       setFsDir("");
                     }}
-                    className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold cursor-pointer ${
-                      fsScope === "mobile" ? "bg-white text-[#0066FF] shadow-xs" : "text-gray-600"
+                    className={`h-12 px-4 rounded-lg text-[14px] font-semibold cursor-pointer transition-all ${
+                      fsScope === "mobile"
+                        ? "bg-white text-[#0F6CBD] shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+                        : "text-[#616161] hover:text-[#242424]"
                     }`}
                   >
                     Mobile Root
@@ -860,38 +837,38 @@ export function AdminPanelPage() {
                   <button
                     type="button"
                     onClick={() => uploadRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 text-white shadow-sm shadow-blue-600/20 text-[13px] sm:text-[13.5px] font-medium cursor-pointer"
+                    className="btn-primary"
                   >
                     <Upload className="w-4 h-4" />
                     <span>Upload</span>
                   </button>
                   <button
                     type="button"
-                    onClick={handleFsMkdir}
-                    className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-800 text-[13px] sm:text-[13.5px] font-medium cursor-pointer"
+                    onClick={() => setMkdirOpen(true)}
+                    className="btn-secondary"
                   >
-                    <FolderPlus className="w-4 h-4" />
+                    <FolderPlus className="w-4 h-4 text-[#616161]" />
                     <span>New Folder</span>
                   </button>
                 </div>
               </div>
 
               {fsBreadcrumbs.length > 0 && (
-                <div className="flex items-center flex-wrap gap-1 text-sm text-gray-500">
+                <div className="flex items-center flex-wrap gap-2 text-[14px] text-[#616161]">
                   <button
                     type="button"
                     onClick={() => setFsDir("")}
-                    className="hover:text-[#0066FF] cursor-pointer px-1.5 py-0.5 rounded hover:bg-blue-50"
+                    className="min-h-10 px-2 rounded-md hover:text-[#0F6CBD] hover:bg-[#0F6CBD]/10 cursor-pointer"
                   >
                     Root
                   </button>
                   {fsBreadcrumbs.map((b) => (
                     <React.Fragment key={b.path}>
-                      <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
+                      <ChevronRight className="w-4 h-4 text-[#616161]" />
                       <button
                         type="button"
                         onClick={() => setFsDir(b.path)}
-                        className="hover:text-[#0066FF] cursor-pointer px-1.5 py-0.5 rounded hover:bg-blue-50"
+                        className="min-h-10 px-2 rounded-md hover:text-[#0F6CBD] hover:bg-[#0F6CBD]/10 cursor-pointer"
                       >
                         {b.label}
                       </button>
@@ -900,11 +877,11 @@ export function AdminPanelPage() {
                 </div>
               )}
 
-              <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl divide-y divide-gray-100">
+              <div className="surface-grouped rounded-md divide-y divide-black/[0.06]">
                 {fsLoading ? (
-                  <div className="p-8 text-center text-gray-500 text-[14px]">Loading...</div>
+                  <div className="p-6 text-left text-[#616161] text-[14px]">Loading...</div>
                 ) : filteredFsItems.length === 0 ? (
-                  <div className="p-8 text-center text-gray-500 text-[14px]">
+                  <div className="p-6 text-left text-[#616161] text-[14px]">
                     Directory is empty.
                   </div>
                 ) : (
@@ -912,20 +889,20 @@ export function AdminPanelPage() {
                     <div
                       key={`${item.isDir ? "d" : "f"}-${item.path}`}
                       onClick={() => item.isDir && setFsDir(item.path)}
-                      className={`px-3.5 sm:px-4 py-3 flex items-center justify-between gap-3 ${
-                        item.isDir ? "hover:bg-gray-50 cursor-pointer" : ""
+                      className={`px-4 py-2 min-h-11 flex items-center justify-between gap-4 ${
+                        item.isDir ? "hover:bg-[#F5F5F5] cursor-pointer" : ""
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
                         <FileTypeIcon file={item} />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[14px] font-medium text-gray-900 truncate">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-[14px] font-medium text-[#242424] truncate">
                             {item.name}
                           </div>
-                          <div className="text-[12px] text-gray-500 truncate">
+                          <div className="text-[12px] text-[#616161] truncate">
                             {item.isDir
                               ? "Folder"
-                              : `${formatBytes(item.size)} · ${formatRelativeTime(item.modified)}`}
+                              : `${formatBytes(item.size)}, ${formatRelativeTime(item.modified)}`}
                           </div>
                         </div>
                       </div>
@@ -933,10 +910,11 @@ export function AdminPanelPage() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleFsDelete(item);
+                          setConfirmTarget({ kind: "fs", item });
                         }}
-                        className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                        className="w-10 h-10 rounded-md text-[#616161] hover:text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                         title="Delete"
+                        aria-label={`Delete ${item.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -946,61 +924,128 @@ export function AdminPanelPage() {
               </div>
             </div>
           ) : (
-            <div className="max-w-2xl space-y-5">
+            <div className="max-w-[68ch] space-y-6 text-left">
               <form
                 onSubmit={handlePublish}
-                className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 space-y-4"
+                className="surface-grouped rounded-md p-6 space-y-4"
               >
-                <div className="flex items-center gap-3">
-                  <Server className="w-5 h-5 text-[#0066FF] shrink-0" />
-                  <div className="min-w-0">
-                    <h3 className="text-[16px] font-semibold text-gray-900">
+                <div className="flex items-start gap-4">
+                  <Server className="w-5 h-5 text-[#0F6CBD] shrink-0 mt-1" />
+                  <div className="min-w-0 space-y-2">
+                    <h3 className="text-[16px] font-semibold text-[#242424]">
                       Publish Server URL
                     </h3>
-                    <p className="text-[13px] text-gray-500">
+                    <p className="text-[14px] text-[#616161]">
                       Update `public/config.js` and configured Gist discovery URL
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="url"
                     value={publishUrl}
                     onChange={(e) => setPublishUrl(e.target.value)}
                     placeholder="https://your-tunnel.trycloudflare.com"
-                    className="w-full min-w-0 flex-1 h-11 px-3.5 rounded-xl border border-gray-200 text-[14px] outline-none focus:border-[#0066FF]"
+                    className="input-modern flex-1"
                   />
                   <button
                     type="submit"
                     disabled={publishing}
-                    className="w-full sm:w-auto px-5 h-11 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 text-white shadow-sm shadow-blue-600/20 text-[14px] font-semibold cursor-pointer shrink-0"
+                    className="btn-primary w-full sm:w-auto px-6 shrink-0"
                   >
                     {publishing ? "Publishing..." : "Publish"}
                   </button>
                 </div>
               </form>
 
-              <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <BookOpen className="w-5 h-5 text-[#0066FF] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-[15px] font-semibold text-gray-900">
+              <div className="surface-grouped rounded-md p-6 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-start gap-4 min-w-0 flex-1">
+                  <BookOpen className="w-5 h-5 text-[#0F6CBD] shrink-0 mt-1" />
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-[15px] font-semibold text-[#242424]">
                       Offline Admin Guide
                     </div>
-                    <div className="text-[13px] text-gray-500">
+                    <div className="text-[14px] text-[#616161]">
                       Termux, LAN, and hotspot troubleshooting guide
                     </div>
                   </div>
                 </div>
                 <a
                   href="/admin-guide.html"
-                  className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-[13.5px] font-medium text-gray-800 shrink-0"
+                  className="btn-secondary shrink-0"
                 >
                   Open Guide
                 </a>
               </div>
             </div>
           )}
-    </AppShell>
+        </div>
+      </AppShell>
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        title={
+          confirmTarget?.kind === "user"
+            ? `Delete user "${confirmTarget.item.username}"?`
+            : confirmTarget
+            ? `Delete "${confirmTarget.item.name}"?`
+            : ""
+        }
+        description={
+          confirmTarget?.kind === "user"
+            ? "This permanently removes the account and signs that user out everywhere. This cannot be undone."
+            : "This permanently deletes the item from the server filesystem. This cannot be undone."
+        }
+        confirmLabel="Delete"
+        busy={confirmBusy}
+        onConfirm={handleConfirmAction}
+        onClose={() => setConfirmTarget(null)}
+      />
+      <PromptDialog
+        open={mkdirOpen}
+        title="New folder"
+        label="Folder name"
+        placeholder="e.g. Archive 2026"
+        confirmLabel="Create folder"
+        busy={mkdirBusy}
+        onSubmit={handleFsMkdir}
+        onClose={() => setMkdirOpen(false)}
+      />
+
+      {/* ==================== MOBILE BOTTOM NAV (< md) ==================== */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E0E0E0] px-4 pt-2 pb-safe"
+      >
+        <div className="grid grid-cols-5 gap-2 items-center max-w-md mx-auto">
+          {[
+            { id: "Dashboard", label: "Overview", icon: Home },
+            { id: "Users", label: "Users", icon: Users },
+            { id: "Music & Library", label: "Library", icon: Music },
+            { id: "Storage", label: "Storage", icon: HardDrive },
+            { id: "Settings", label: "Settings", icon: Settings },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setActiveNav(item.id)}
+                className={`min-h-10 flex flex-col items-center justify-center gap-1 px-1 transition-colors cursor-pointer ${
+                  active ? "text-[#0F6CBD]" : "text-[#616161] hover:text-[#242424]"
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className={`text-[11px] leading-none truncate max-w-full ${active ? "font-semibold" : "font-medium"}`}>
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </>
   );
 }

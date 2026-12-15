@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Cloud, Download, Folder, Lock, Music, Server, Shield } from "lucide-react";
+import { Download, Eye, EyeOff, Folder, Lock, Music, RefreshCw, Server, Shield, Wifi, WifiOff } from "lucide-react";
 import { CloudLogo } from "@/components/BrandLogo";
+import { StatusMessage, useExiting } from "@/components/ui";
 import { apiJson, getBackendBase, useAuth } from "@/lib/auth";
 import { usePwa } from "@/lib/pwa";
 import { APP_THEMES } from "@/lib/theme";
@@ -20,22 +21,31 @@ export function AuthPage({ adminMode = false }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [serverOnline, setServerOnline] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
   const [showServerCfg, setShowServerCfg] = useState(false);
   const [backendInput, setBackendInput] = useState(() => getBackendBase());
+  const serverCfgAnim = useExiting(showServerCfg, 150);
+
+  const checkServer = React.useCallback(() => {
+    setServerOnline(null);
+    apiJson("/api/status")
+      .then((d) => setServerOnline(d?.status === "online"))
+      .catch(() => setServerOnline(false));
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    apiJson("/api/status")
-      .then((d) => {
-        if (active) setServerOnline(d?.status === "online");
-      })
-      .catch(() => {
-        if (active) setServerOnline(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    checkServer();
+  }, [checkServer]);
+
+  // Inline validation mirrors server rules (user_db.register):
+  // username 3–32 chars [letters, digits, . _ -], password ≥ 8 chars.
+  const isRegister = tab === "register" && !adminMode;
+  const usernameOk = /^[A-Za-z0-9._-]{3,32}$/.test(username.trim());
+  const passwordOk = password.length >= 8;
+  const confirmOk = !isRegister || password === confirmPassword;
+  const canSubmit = isRegister
+    ? usernameOk && passwordOk && confirmOk
+    : Boolean(username.trim() && password);
 
   useEffect(() => {
     if (!loading && authenticated) {
@@ -84,219 +94,332 @@ export function AuthPage({ adminMode = false }) {
   };
 
   return (
-    <div
-      style={{ background: APP_THEMES.cloud.pageBg }}
-      className="min-h-screen flex flex-col justify-between p-4 sm:p-6 text-[#0B0F19]"
-    >
-      <div className="max-w-5xl w-full mx-auto flex items-center justify-between pt-2">
-        <div className="flex items-center gap-3">
-          <CloudLogo className="w-9 h-9" />
-          <div>
-            <div className="font-bold text-[19px] tracking-tight text-[#0B0F19] leading-tight">
-              PocketNode
-            </div>
-            <div className="text-[12px] font-medium text-gray-500">
-              {adminMode ? "Admin Console" : "Personal Cloud & Music"}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-2 bg-white/80 backdrop-blur-md border border-white/80 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-[#0B0F19] shadow-2xs">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                serverOnline === true
-                  ? "bg-[#16A34A]"
-                  : serverOnline === false
-                  ? "bg-red-500"
-                  : "bg-amber-400"
-              }`}
-            />
-            <span>
-              {serverOnline === true
-                ? "Server Online"
-                : serverOnline === false
-                ? "Offline"
-                : "Checking..."}
-            </span>
-          </div>
-          {!isStandalone && (
-            <button
-              type="button"
-              onClick={promptInstall}
-              className="px-3 py-1.5 rounded-xl bg-white/85 border border-gray-200/80 text-[#0066FF] hover:bg-white text-[12.5px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Install PocketNode App"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline sm:inline">Install</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowServerCfg((v) => !v)}
-            className="p-2 rounded-xl bg-white border border-gray-200/80 text-gray-600 hover:text-gray-900 cursor-pointer"
-            title="Server Connection"
-          >
-            <Server className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="max-w-md w-full mx-auto my-8 space-y-4">
-        {showServerCfg && (
-          <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-xs space-y-3">
-            <div className="text-[13.5px] font-semibold text-gray-900">Backend Server URL</div>
-            <p className="text-[12px] text-gray-500">
-              Leave blank to use the same server origin, or enter your phone LAN/tunnel URL.
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="url"
-                value={backendInput}
-                onChange={(e) => setBackendInput(e.target.value)}
-                placeholder="http://192.168.0.3:8080"
-                className="flex-1 h-10 px-3 rounded-xl border border-gray-200 text-[13px] outline-none focus:border-[#0066FF]"
-              />
-              <button
-                type="button"
-                onClick={saveBackendUrl}
-                className="px-4 h-10 rounded-xl bg-[#0066FF] hover:bg-[#0052CC] text-white text-[13px] font-semibold cursor-pointer"
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="bg-white/80 backdrop-blur-xl rounded-2xl border border-white/85 p-6 sm:p-8 shadow-lg shadow-blue-950/5">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-11 h-11 rounded-xl bg-[#E5F0FF] text-[#0066FF] flex items-center justify-center">
-              {adminMode ? <Shield className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
-            </div>
-            <div>
-              <h1 className="text-[22px] font-bold text-gray-900 leading-tight">
-                {adminMode ? "Admin Sign In" : tab === "register" ? "Create Account" : "Sign In"}
-              </h1>
-              <p className="text-[13px] text-gray-500">
-                Access your PocketNode Drive &amp; Music on the same server
-              </p>
-            </div>
-          </div>
-
-          {!adminMode && allowRegistration && (
-            <div className="grid grid-cols-2 bg-[#F1F3F6] p-1 rounded-xl mb-5">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab("login");
-                  setError("");
-                }}
-                className={`py-2 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
-                  tab === "login" ? "bg-white text-[#0066FF] shadow-xs" : "text-gray-600"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTab("register");
-                  setError("");
-                }}
-                className={`py-2 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
-                  tab === "register" ? "bg-white text-[#0066FF] shadow-xs" : "text-gray-600"
-                }`}
-              >
-                Register
-              </button>
-            </div>
-          )}
-
-          {error && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[13px] font-medium">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-[13px] font-medium text-gray-700 mb-1.5">
-                Username
-              </label>
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter username"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#F8FAFC] border border-gray-200 focus:bg-white focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/15 outline-none text-[14px]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13px] font-medium text-gray-700 mb-1.5">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                autoComplete={tab === "register" ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#F8FAFC] border border-gray-200 focus:bg-white focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/15 outline-none text-[14px]"
-              />
-            </div>
-
-            {tab === "register" && !adminMode && (
-              <div>
-                <label className="block text-[13px] font-medium text-gray-700 mb-1.5">
-                  Confirm Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Confirm password"
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#F8FAFC] border border-gray-200 focus:bg-white focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/15 outline-none text-[14px]"
-                />
+    <div className="min-h-screen flex flex-col justify-between bg-[#F5F5F5] text-[#242424]">
+      <header className="w-full bg-[#232F3E] sticky top-0 z-20 shadow-[0_1px_0_rgba(0,0,0,0.25)]">
+        <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <CloudLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
+            <div className="min-w-0">
+              <div className="font-semibold text-[15px] tracking-tight text-white leading-tight truncate">
+                PocketNode
               </div>
+              <div className="hidden sm:block text-[12px] font-medium text-[#C3CFDA] mt-0.5 truncate">
+                {adminMode ? "Admin Console" : "Personal Cloud and Music"}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="h-9 px-2 sm:px-3 rounded bg-white/10 flex items-center gap-1.5 sm:gap-2 text-[12px] sm:text-[13px] font-medium text-[#E6EBF0]">
+              {serverOnline === false ? (
+                <WifiOff className="w-4 h-4 text-red-400 shrink-0" />
+              ) : (
+                <Wifi
+                  className={`w-4 h-4 shrink-0 ${
+                    serverOnline === true ? "text-[#16A34A]" : "text-amber-500"
+                  }`}
+                />
+              )}
+              <span className="sm:hidden">
+                {serverOnline === true
+                  ? "Online"
+                  : serverOnline === false
+                  ? "Offline"
+                  : "…"}
+              </span>
+              <span className="hidden sm:inline">
+                {serverOnline === true
+                  ? "Server Online"
+                  : serverOnline === false
+                  ? "Offline"
+                  : "Checking..."}
+              </span>
+              {serverOnline !== true && (
+                <button
+                  type="button"
+                  onClick={checkServer}
+                  className="w-7 h-7 -mr-1 rounded text-[#C3CFDA] hover:text-[#0F6CBD] hover:bg-white flex items-center justify-center cursor-pointer transition-colors"
+                  title="Retry connection"
+                  aria-label="Retry server connection"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${serverOnline === null ? "animate-spin" : ""}`} />
+                </button>
+              )}
+            </div>
+
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={promptInstall}
+                className="h-9 w-9 sm:w-auto sm:px-3 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                title="Install PocketNode App"
+                aria-label="Install PocketNode App"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Install</span>
+              </button>
             )}
 
             <button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-11 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 disabled:opacity-60 text-white font-semibold text-[14px] shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+              type="button"
+              onClick={() => setShowServerCfg((v) => !v)}
+              className={`h-9 w-9 rounded border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                showServerCfg
+                  ? "bg-[#0F6CBD] border-[#0F6CBD] text-white"
+                  : "bg-white/10 hover:bg-white/20 border-white/15 text-[#E6EBF0]"
+              }`}
+              title="Server Connection"
+              aria-label="Server Connection"
             >
-              {submitting
-                ? "Signing in..."
-                : tab === "register" && !adminMode
-                ? "Create Account"
-                : adminMode
-                ? "Sign In to Admin"
-                : "Sign In"}
+              <Server className="w-4 h-4" />
             </button>
-          </form>
+          </div>
+        </div>
+      </header>
 
-          <div className="mt-6 pt-5 border-t border-gray-100 grid grid-cols-2 gap-3 text-[12.5px]">
-            <div className="flex items-center gap-2 text-gray-600 bg-[#F8FAFC] rounded-xl px-3 py-2">
-              <Folder className="w-4 h-4 text-[#0066FF] shrink-0" />
-              <span>Cloud Drive</span>
+      <main className="flex-1 flex items-start md:items-center">
+        <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-4 sm:py-6 md:py-12">
+          <div className="grid grid-cols-4 md:grid-cols-8 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+            {/* Left Intro Column (Desktop & Tablet Split; compact below card on mobile) */}
+            <div className="order-2 md:order-1 col-span-4 md:col-span-4 lg:col-span-6 lg:col-start-2 space-y-6 md:space-y-8 text-left hidden md:block">
+              <div className="space-y-4 max-w-[68ch]">
+                <h1 className="text-[clamp(1.75rem,3.2vw,2.5rem)] font-semibold tracking-[-0.025em] text-[#242424] leading-tight">
+                  {adminMode ? "PocketNode Admin Console" : "Your personal cloud drive and music library"}
+                </h1>
+                <p className="text-[16px] text-[#616161] leading-relaxed">
+                  {adminMode
+                    ? "Sign in with your administrator credentials to manage users, storage, and server access policies."
+                    : "Access your PocketNode Cloud Drive and Music Player directly from this server."}
+                </p>
+              </div>
+
+              <div className="border-t border-black/[0.08] pt-6 space-y-6 max-w-[68ch]">
+                <div className="flex items-start gap-4">
+                  <div className="w-10 h-10 rounded-md bg-[#0F6CBD]/10 text-[#0F6CBD] flex items-center justify-center shrink-0">
+                    <Folder className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[15px] font-semibold text-[#242424]">Cloud Drive</div>
+                    <p className="text-[14px] text-[#616161]">
+                      Browse directories, preview images and video, and manage files across your server.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-4">
+                  <div className="w-10 h-10 rounded-md bg-[#0F6CBD]/10 text-[#0F6CBD] flex items-center justify-center shrink-0">
+                    <Music className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[15px] font-semibold text-[#242424]">Music Player</div>
+                    <p className="text-[14px] text-[#616161]">
+                      Stream audio tracks, manage playlists, and download songs from your personal library.
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="flex items-center gap-2 text-gray-600 bg-[#F8FAFC] rounded-xl px-3 py-2">
-              <Music className="w-4 h-4 text-[#0066FF] shrink-0" />
-              <span>Music Player</span>
+
+            {/* Right Auth Column */}
+            <div className="order-1 md:order-2 col-span-4 md:col-span-4 lg:col-span-4 space-y-4 sm:space-y-6">
+              {serverCfgAnim.render && (
+                <div
+                  style={{
+                    animation: serverCfgAnim.closing
+                      ? "pnPanelOut 0.15s ease-in both"
+                      : "pnPanelIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both",
+                    transformOrigin: "top center",
+                  }}
+                  className="surface-elevated rounded-md p-6 space-y-4 text-left"
+                >
+                  <div className="space-y-2">
+                    <div className="text-[15px] font-semibold text-[#242424]">Backend Server URL</div>
+                    <p className="text-[13px] text-[#616161]">
+                      Leave blank to use the same server origin, or enter your phone LAN or tunnel URL.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={backendInput}
+                      onChange={(e) => setBackendInput(e.target.value)}
+                      placeholder="http://192.168.0.3:8080"
+                      className="input-modern flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={saveBackendUrl}
+                      className="btn-primary px-6 shrink-0"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="surface-elevated rounded-md p-4 sm:p-6 space-y-4 sm:space-y-6 text-left">
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-md bg-[#0F6CBD]/10 text-[#0F6CBD] flex items-center justify-center shrink-0">
+                    {adminMode ? <Shield className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-[20px] font-semibold tracking-tight text-[#242424] leading-tight">
+                      {adminMode ? "Admin Sign In" : tab === "register" ? "Create Account" : "Sign In"}
+                    </h2>
+                    <p className="text-[13px] text-[#616161]">
+                      Access your PocketNode Drive and Music on the same server
+                    </p>
+                  </div>
+                </div>
+
+                {!adminMode && allowRegistration && (
+                  <div className="grid grid-cols-2 bg-[#F5F5F5] p-1 rounded-md gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("login");
+                        setError("");
+                      }}
+                      className={`h-12 rounded-lg text-[14px] font-semibold transition-all cursor-pointer ${
+                        tab === "login"
+                          ? "bg-white text-[#0F6CBD] shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+                          : "text-[#616161] hover:text-[#242424]"
+                      }`}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("register");
+                        setError("");
+                      }}
+                      className={`h-12 rounded-lg text-[14px] font-semibold transition-all cursor-pointer ${
+                        tab === "register"
+                          ? "bg-white text-[#0F6CBD] shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+                          : "text-[#616161] hover:text-[#242424]"
+                      }`}
+                    >
+                      Register
+                    </button>
+                  </div>
+                )}
+
+                {error && (
+                  <StatusMessage variant="error" onClose={() => setError("")}>
+                    {error}
+                  </StatusMessage>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
+                  <div className="space-y-2">
+                    <label className="block text-[13px] font-medium text-[#242424]">
+                      Username
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="Enter username"
+                      aria-invalid={isRegister && username.length > 0 && !usernameOk}
+                      className="input-modern"
+                    />
+                    {isRegister && username.length > 0 && !usernameOk && (
+                      <p className="text-[12px] text-[#D13438]">
+                        Use 3–32 characters: letters, digits, . _ -
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-[13px] font-medium text-[#242424]">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete={tab === "register" ? "new-password" : "current-password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter password"
+                        aria-invalid={isRegister && password.length > 0 && !passwordOk}
+                        className="input-modern"
+                        style={{ paddingRight: 52 }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-md text-[#616161] hover:text-[#242424] hover:bg-[#F5F5F5] flex items-center justify-center cursor-pointer transition-colors"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-pressed={showPassword}
+                      >
+                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
+                    </div>
+                    {isRegister && password.length > 0 && !passwordOk && (
+                      <p className="text-[12px] text-[#D13438]">
+                        Password must be at least 8 characters ({password.length}/8)
+                      </p>
+                    )}
+                  </div>
+
+                  {tab === "register" && !adminMode && (
+                    <div className="space-y-2">
+                      <label className="block text-[13px] font-medium text-[#242424]">
+                        Confirm Password
+                      </label>
+                      <input
+                        required
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Confirm password"
+                        className="input-modern"
+                        style={{ paddingRight: 52 }}
+                        aria-invalid={confirmPassword.length > 0 && !confirmOk}
+                        type={showPassword ? "text" : "password"}
+                      />
+                      {confirmPassword.length > 0 && !confirmOk && (
+                        <p className="text-[12px] text-[#D13438]">Passwords do not match yet</p>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !canSubmit}
+                    className="btn-primary w-full"
+                  >
+                    {submitting
+                      ? isRegister
+                        ? "Creating account..."
+                        : "Signing in..."
+                      : isRegister
+                      ? "Create Account"
+                      : adminMode
+                      ? "Sign In to Admin"
+                      : "Sign In"}
+                  </button>
+                  {isRegister && !canSubmit && (
+                    <p className="text-center text-[12px] text-[#616161]">
+                      Complete the highlighted requirements to create your account.
+                    </p>
+                  )}
+                </form>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </main>
 
-      <div className="text-center text-[12px] text-gray-500 pb-2">
-        PocketNode · Self-hosted on your server
-      </div>
+      <footer className="border-t border-black/[0.06] bg-white">
+        <div className="max-w-[1440px] w-full mx-auto px-4 md:px-6 lg:px-8 py-4 text-left text-[13px] text-[#616161]">
+          PocketNode, self-hosted on your server
+        </div>
+      </footer>
     </div>
   );
 }

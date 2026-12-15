@@ -183,7 +183,9 @@ class MediaDB:
         """Return items newest first and a cursor for the next page."""
         where = []
         params: list = []
-        if kind and kind != "all":
+        if kind == "visual":
+            where.append("a.kind IN ('image', 'video')")
+        elif kind and kind != "all":
             where.append("a.kind = ?")
             params.append(kind)
         if q:

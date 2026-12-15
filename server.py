@@ -2248,7 +2248,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             auth_user = self._authenticated_user()
             is_admin = user_role(auth_user) == "admin"
             kind = query.get("kind", ["image"])[0]
-            if kind not in {"image", "video", "audio", "all"}:
+            if kind not in {"image", "video", "audio", "visual", "all"}:
                 kind = "image"
             if kind != "audio" and not self._require_cloud_perm("read"):
                 return

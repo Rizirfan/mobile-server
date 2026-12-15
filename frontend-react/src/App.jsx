@@ -13,8 +13,17 @@ function RequireAuth({ children, adminOnly = false }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center text-[14px] text-gray-500">
-        Loading PocketNode...
+      <div
+        className="min-h-screen bg-[#F5F5F5] flex flex-col items-center justify-center gap-5"
+        role="status"
+        aria-label="Loading PocketNode"
+      >
+        <div className="pn-skeleton w-16 h-16 rounded-lg" />
+        <div className="space-y-2 w-48">
+          <div className="pn-skeleton h-3.5 rounded-full w-full" />
+          <div className="pn-skeleton h-3 rounded-full w-2/3 mx-auto" />
+        </div>
+        <span className="text-[13px] font-medium text-[#616161]">Loading PocketNode…</span>
       </div>
     );
   }

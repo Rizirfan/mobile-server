@@ -1,50 +1,25 @@
+// Enterprise suite theme (Microsoft Fluent / Outlook + AWS console + Zoho):
+// one corporate blue across Drive, Music and Admin — like a single
+// productivity suite — over a dark navy top bar (AWS/Zoho style),
+// white navigation pane, and light-gray Fluent canvas (#F5F5F5).
+const enterprise = {
+  ink: "#242424",
+  inkMuted: "#616161",
+  accent: "#0F6CBD",
+  accentHover: "#115EA3",
+  accentSoft: "rgba(15, 108, 189, 0.12)",
+  accentSolid: "#0F6CBD",
+  pageBg: "#F5F5F5",
+  sidebarBg: "#FFFFFF",
+  headerBg: "#232F3E",
+  cardBg: "#FFFFFF",
+  searchBg: "#FFFFFF",
+  avatarBg: "#0F6CBD",
+  borderSubtle: "#E0E0E0",
+};
+
 export const APP_THEMES = {
-  cloud: {
-    id: "cloud",
-    ink: "#0B0F19",
-    accent: "#0066FF",
-    accentHover: "#0052CC",
-    accentSoft: "rgba(0, 102, 255, 0.11)",
-    accentGradient: "linear-gradient(135deg, #0066FF 0%, #1D4ED8 100%)",
-    pageBg:
-      "radial-gradient(circle at 10% 0%, rgba(0, 102, 255, 0.09), transparent 40%), radial-gradient(circle at 92% 18%, rgba(11, 15, 25, 0.05), transparent 36%), linear-gradient(180deg, #F6F9FF 0%, #FFFFFF 48%, #F5F8FD 100%)",
-    sidebarBg: "rgba(246, 249, 255, 0.78)",
-    headerBg: "rgba(255, 255, 255, 0.72)",
-    cardBg: "rgba(255, 255, 255, 0.80)",
-    searchBg: "rgba(241, 245, 249, 0.85)",
-    avatarBg: "linear-gradient(135deg, #0B0F19 0%, #0052CC 100%)",
-    borderSubtle: "rgba(226, 232, 240, 0.75)",
-  },
-  music: {
-    id: "music",
-    ink: "#0B0F19",
-    accent: "#7C3AED",
-    accentHover: "#6D28D9",
-    accentSoft: "rgba(124, 58, 237, 0.12)",
-    accentGradient: "linear-gradient(135deg, #7C3AED 0%, #9333EA 100%)",
-    pageBg:
-      "radial-gradient(circle at 10% 0%, rgba(124, 58, 237, 0.11), transparent 40%), radial-gradient(circle at 92% 18%, rgba(11, 15, 25, 0.06), transparent 36%), linear-gradient(180deg, #FAF7FF 0%, #FFFFFF 48%, #F8F5FE 100%)",
-    sidebarBg: "rgba(248, 245, 255, 0.78)",
-    headerBg: "rgba(255, 255, 255, 0.72)",
-    cardBg: "rgba(255, 255, 255, 0.80)",
-    searchBg: "rgba(243, 238, 252, 0.86)",
-    avatarBg: "linear-gradient(135deg, #0B0F19 0%, #6D28D9 100%)",
-    borderSubtle: "rgba(233, 225, 248, 0.85)",
-  },
-  admin: {
-    id: "admin",
-    ink: "#0B0F19",
-    accent: "#0066FF",
-    accentHover: "#0052CC",
-    accentSoft: "rgba(0, 102, 255, 0.11)",
-    accentGradient: "linear-gradient(135deg, #0B0F19 0%, #0066FF 100%)",
-    pageBg:
-      "radial-gradient(circle at 10% 0%, rgba(0, 102, 255, 0.09), transparent 40%), radial-gradient(circle at 92% 18%, rgba(11, 15, 25, 0.06), transparent 36%), linear-gradient(180deg, #F6F9FF 0%, #FFFFFF 48%, #F5F8FD 100%)",
-    sidebarBg: "rgba(246, 249, 255, 0.78)",
-    headerBg: "rgba(255, 255, 255, 0.72)",
-    cardBg: "rgba(255, 255, 255, 0.80)",
-    searchBg: "rgba(241, 245, 249, 0.85)",
-    avatarBg: "linear-gradient(135deg, #0B0F19 0%, #0052CC 100%)",
-    borderSubtle: "rgba(226, 232, 240, 0.75)",
-  },
+  cloud: { id: "cloud", ...enterprise },
+  music: { id: "music", ...enterprise },
+  admin: { id: "admin", ...enterprise },
 };
